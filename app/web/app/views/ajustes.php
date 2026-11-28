@@ -316,6 +316,13 @@ $enProduccion = (string) setting_get('app_entorno', 'testing') !== 'testing';
                 <i class="hint">Separados por coma. Se suman al evento de Google Calendar de toda reunión que
                     agende un cliente (desde la web o desde una campaña), además de quien la atiende.</i>
             </label>
+            <label class="fld wide"><span>Webhook del espacio de Google Chat de reuniones</span>
+                <input type="password" name="agenda_chat_webhook" value="" maxlength="600" autocomplete="off"
+                       placeholder="<?= setting_get('agenda_chat_webhook', '') !== '' ? 'Cargado. Escribí otro para cambiarlo.' : 'https://chat.googleapis.com/v1/spaces/…/messages?key=…' ?>">
+                <i class="hint">Como el espacio de RRHH: cada reunión nueva, reprogramada o cancelada se publica ahí,
+                    con quién, cuándo, con quién del equipo y de dónde vino. Se guarda cifrado; para sacarlo
+                    escribí «borrar».</i>
+            </label>
             <label class="fld wide"><span>Grupo que recibe el aviso de cada reunión</span>
                 <input type="email" name="agenda_avisos_grupo" value="<?= e($s('agenda_avisos_grupo')) ?>" maxlength="190"
                        placeholder="avisos-reuniones@intellihelp.tech">
@@ -372,6 +379,10 @@ $enProduccion = (string) setting_get('app_entorno', 'testing') !== 'testing';
         <form class="inline-form" method="post"><?= csrf_field() ?>
             <input type="hidden" name="accion" value="probar_imap">
             <button class="btn btn-ghost"><?= icon('importar', 16) ?>Probar la casilla de entrada</button>
+        </form>
+        <form class="inline-form" method="post"><?= csrf_field() ?>
+            <input type="hidden" name="accion" value="probar_chat">
+            <button class="btn btn-ghost"><?= icon('agenda', 16) ?>Probar el aviso en Google Chat</button>
         </form>
         <form class="inline-form" method="post"><?= csrf_field() ?>
             <input type="hidden" name="accion" value="revisar_casilla">

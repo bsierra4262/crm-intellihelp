@@ -93,6 +93,18 @@ function ajustes_validar(array $post, callable $actual): array
         else { $valores['empresa_email'] = $v; }
     }
 
+    // Webhook de Google Chat: vacío = no se toca el que está; «borrar» lo saca.
+    $v = $txt('agenda_chat_webhook');
+    if ($v !== null && $v !== '') {
+        if (mb_strtolower($v) === 'borrar') {
+            $valores['agenda_chat_webhook'] = '';
+        } elseif (!chat_webhook_valido($v)) {
+            $errores[] = 'El webhook de Google Chat no es válido: tiene que empezar con https://chat.googleapis.com/v1/spaces/.';
+        } else {
+            $valores['agenda_chat_webhook'] = function_exists('cifrar') ? cifrar(trim($v)) : '';
+        }
+    }
+
     $v = $txt('agenda_avisos_grupo');
     if ($v !== null) {
         $v = normalizar_email($v);

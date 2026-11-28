@@ -94,3 +94,20 @@ $iV2 = ajustes_validar(['agenda_avisos_grupo' => 'no es mail'], fn($k, $d = null
 ok('Ajustes rechaza un grupo de avisos que no es un correo', (bool) array_filter($iV2['errores'], fn($x) => str_contains($x, 'grupo de avisos')));
 $iSrcA = (string) file_get_contents((getenv('CRM_SRC') ?: __DIR__ . '/../../app/web/app') . '/agenda.php');
 ok('el aviso de reunión nueva también va al grupo', str_contains($iSrcA, 'agenda_avisar_grupo($r, $tipo, $origenR)'));
+
+echo "== Agenda · Aviso en Google Chat ==\n";
+ok('acepta un webhook de Google Chat', chat_webhook_valido('https://chat.googleapis.com/v1/spaces/AAQAx1/messages?key=k&token=t'));
+ok('no acepta otra dirección', !chat_webhook_valido('https://evil.example/v1/spaces/AAQ/messages?key=k'));
+ok('ni http sin s', !chat_webhook_valido('http://chat.googleapis.com/v1/spaces/AAQ/messages?key=k'));
+$iT = agenda_chat_texto('nueva', ['invitado' => 'Daniel Sargiotto', 'empresa' => 'EMINT 360', 'tipo' => 'Reunión de diagnóstico',
+    'con' => 'Carlos Baldelli', 'cuando' => 'viernes 27 nov 2026 · 16:30–17:00', 'origen' => 'Email marketing',
+    'origen_detalle' => 'Campaña «Retomando el contacto»', 'enlace' => 'https://intellihelp.tech/crm/reservas']);
+eq('el aviso nuevo tiene el formato de RRHH', $iT, "🟣 *Nueva reunión agendada*\nDaniel Sargiotto (EMINT 360) agendó *Reunión de diagnóstico* con Carlos Baldelli · viernes 27 nov 2026 · 16:30–17:00\n📣 Origen: *Email marketing* · Campaña «Retomando el contacto»\n👉 https://intellihelp.tech/crm/reservas");
+contiene('el reprogramado dice de qué horario a cuál', agenda_chat_texto('movida', ['invitado' => 'A', 'tipo' => 'T', 'con' => 'C', 'antes' => 'lunes', 'cuando' => 'martes']), 'de lunes a *martes*');
+contiene('el cancelado lleva su emoji', agenda_chat_texto('cancelada', ['invitado' => 'A', 'tipo' => 'T', 'con' => 'C', 'cuando' => 'lunes']), '🚫 *Reunión cancelada*');
+$iV3 = ajustes_validar(['agenda_chat_webhook' => 'https://otro.sitio/x'], fn($k, $d = null) => $d);
+ok('Ajustes rechaza un webhook que no es de Google Chat', (bool) array_filter($iV3['errores'], fn($x) => str_contains($x, 'Google Chat')));
+$iV4 = ajustes_validar(['agenda_chat_webhook' => ''], fn($k, $d = null) => $d);
+ok('vacío no pisa el webhook que ya estaba', !array_key_exists('agenda_chat_webhook', $iV4['valores']));
+$iSrcA = (string) file_get_contents((getenv('CRM_SRC') ?: __DIR__ . '/../../app/web/app') . '/agenda.php');
+ok('avisa la nueva, la movida y la cancelada', str_contains($iSrcA, "agenda_avisar_chat('nueva'") && str_contains($iSrcA, "agenda_avisar_chat('movida'") && str_contains($iSrcA, "agenda_avisar_chat('cancelada'"));

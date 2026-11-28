@@ -1585,7 +1585,9 @@ function agenda_reserva_completar(int $reservaId): array
                                . (empty($r['gcal_event_id']) ? ' · SIN evento en el calendario' : ''),
                  'entidad'    => 'reserva', 'entidad_id' => $reservaId,
                  'url'        => 'reservas']);
-            // Y al grupo de avisos de reuniones (Ajustes), si hay uno.
+            // Al espacio de Google Chat de avisos de reuniones (Ajustes), si hay uno.
+            agenda_avisar_chat('nueva', $r, $tipo, null, $origenR);
+            // Y al grupo de correo de avisos (Ajustes), si hay uno.
             try {
                 agenda_avisar_grupo($r, $tipo, $origenR);
             } catch (\Throwable $e) {
@@ -1850,6 +1852,8 @@ function agenda_reprogramar_reserva(array $r, int $nuevoInicio, bool $validarHue
     // Ahora sí, Google: el mismo evento al horario nuevo. Si falla queda
     // marcado para el cron y la reunión ya está movida en el CRM.
     $nueva = q1('SELECT * FROM agenda_reservas WHERE id = ?', [$nuevaId]) ?? [];
+    // Aviso en el espacio de Google Chat (de qué horario a cuál).
+    if ($nueva) { agenda_avisar_chat('movida', $nueva, $tipo, $r); }
     if ($nueva && !empty($nueva['gcal_event_id'])) {
         agenda_gcal_mover($nueva, $tipo);
         $nueva = q1('SELECT * FROM agenda_reservas WHERE id = ?', [$nuevaId]) ?? $nueva;
@@ -1949,6 +1953,7 @@ function agenda_cancelar_reserva(array $r, string $motivo = '', ?bool &$avisado 
 
     log_app('agenda.cancelacion', ['tipo' => 'sistema', 'entidad' => 'reserva', 'entidad_id' => (int)$r['id'],
         'detalle' => 'Reunión cancelada' . ($motivo !== '' ? ': ' . recortar($motivo, 200) : '')]);
+    agenda_avisar_chat('cancelada', $r);
 
     // Ahora Google: el fallo no se traga en silencio (la reunión seguiría
     // ocupando el calendario del vendedor); queda marcado para el cron.
@@ -2627,4 +2632,132 @@ function agenda_avisar_grupo(array $r, array $tipo, ?array $origen = null): bool
     log_app('agenda.aviso_grupo', ['tipo' => $ok ? 'sistema' : 'error', 'entidad' => 'reserva', 'entidad_id' => (int)$r['id'],
         'detalle' => ($ok ? 'Aviso al grupo ' : 'No salió el aviso al grupo ') . $grupo . ($ok ? '' : ': ' . $err)]);
     return $ok;
+}
+
+// ------------------------------------------------------------
+//  Avisos de reuniones a un espacio de Google Chat (webhook entrante), como
+//  el espacio «RRHH – Aprobaciones» del portal de RRHH. La URL del webhook es
+//  un secreto (quien la tiene publica en el espacio): se guarda cifrada en el
+//  ajuste `agenda_chat_webhook` (cifrar() de google.php).
+// ------------------------------------------------------------
+
+/** ¿Es una URL de webhook de Google Chat? Sólo esas se aceptan (no se le pega a cualquier dirección). */
+function chat_webhook_valido(string $url): bool
+{
+    return (bool) preg_match('#^https://chat\.googleapis\.com/v1/spaces/[A-Za-z0-9_-]+/messages\?\S+$#', trim($url));
+}
+
+/** La URL del webhook de avisos de reuniones (descifrada), o '' si no hay. */
+function agenda_chat_webhook(): string
+{
+    $c = (string) setting_get('agenda_chat_webhook', '');
+    if ($c === '') { return ''; }
+    $url = function_exists('descifrar') ? descifrar($c) : '';
+    return chat_webhook_valido($url) ? $url : '';
+}
+
+/**
+ * Publica un mensaje en el espacio de Google Chat. No reintenta: un aviso que
+ * no sale queda en la bitácora y la reunión sigue igual.
+ */
+function chat_publicar(string $texto, ?string &$err = null, ?string $url = null): bool
+{
+    $url ??= agenda_chat_webhook();
+    if ($url === '' || !chat_webhook_valido($url)) { $err = 'No hay un webhook de Google Chat cargado.'; return false; }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode(['text' => $texto], JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json; charset=UTF-8'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_CONNECTTIMEOUT => 5,
+    ]);
+    $res    = curl_exec($ch);
+    $codigo = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $falla  = curl_error($ch);
+    curl_close($ch);
+    if ($codigo >= 200 && $codigo < 300) { return true; }
+    // Sin la URL en el mensaje: lleva la clave del espacio.
+    $err = $codigo ? 'Google Chat contestó ' . $codigo . ': ' . recortar((string)$res, 200) : 'Sin conexión con Google Chat: ' . $falla;
+    return false;
+}
+
+/**
+ * El texto del aviso, con el formato de los avisos de RRHH (emoji, título en
+ * negrita, una línea por dato y el enlace). Pura, para poder probarla.
+ *
+ * @param string $evento 'nueva' | 'movida' | 'cancelada'
+ * @param array  $d      invitado, empresa, tipo, con, cuando, antes (movida),
+ *                       origen (etiqueta), origen_detalle, enlace
+ */
+function agenda_chat_texto(string $evento, array $d): string
+{
+    $v = static fn(string $k): string => trim((string)($d[$k] ?? ''));
+    $quien  = $v('invitado') . ($v('empresa') !== '' ? ' (' . $v('empresa') . ')' : '');
+    $origen = $v('origen') !== ''
+        ? '📣 Origen: *' . $v('origen') . '*' . ($v('origen_detalle') !== '' ? ' · ' . $v('origen_detalle') : '')
+        : '';
+    if ($evento === 'movida') {
+        $lineas = ['🔁 *Reunión reprogramada*',
+                   $quien . ' movió *' . $v('tipo') . '* con ' . $v('con') . ': de ' . $v('antes') . ' a *' . $v('cuando') . '*'];
+    } elseif ($evento === 'cancelada') {
+        $lineas = ['🚫 *Reunión cancelada*',
+                   $quien . ' · *' . $v('tipo') . '* con ' . $v('con') . ' · ' . $v('cuando')];
+    } else {
+        $lineas = ['🟣 *Nueva reunión agendada*',
+                   $quien . ' agendó *' . $v('tipo') . '* con ' . $v('con') . ' · ' . $v('cuando')];
+    }
+    $lineas[] = $origen;
+    $lineas[] = $v('enlace') !== '' ? '👉 ' . $v('enlace') : '';
+    return implode("\n", array_filter($lineas, fn($l) => $l !== ''));
+}
+
+/** «viernes 27 nov 2026 · 16:30–17:00» en la zona del tipo de reunión. */
+function agenda_chat_cuando(array $r, array $tipo): string
+{
+    $dias  = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+    $meses = ['', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    $ini = strtotime((string)$r['inicia_el']);
+    $fin = strtotime((string)$r['termina_el']);
+    $f   = strtotime(agenda_local($ini, $tipo, 'Y-m-d') . ' 12:00:00');
+    return $dias[(int) date('w', $f)] . ' ' . (int) date('j', $f) . ' ' . $meses[(int) date('n', $f)] . ' ' . date('Y', $f)
+         . ' · ' . agenda_local($ini, $tipo, 'H:i') . '–' . agenda_local($fin, $tipo, 'H:i');
+}
+
+/**
+ * Publica en el espacio de avisos de reuniones (si hay webhook cargado).
+ *
+ * @param string     $evento 'nueva' | 'movida' | 'cancelada'
+ * @param array      $r      la reserva (la nueva, si se movió)
+ * @param array|null $antes  la reserva anterior, para 'movida'
+ */
+function agenda_avisar_chat(string $evento, array $r, ?array $tipo = null, ?array $antes = null, ?array $origen = null): bool
+{
+    if (agenda_chat_webhook() === '') { return false; }
+    try {
+        $tipo ??= agenda_tipo_de_reserva($r);
+        if (!$tipo) { return false; }
+        $origen ??= reserva_origen_de($r);
+        $texto = agenda_chat_texto($evento, [
+            'invitado'       => $r['invitado_nombre'] ?? '',
+            'empresa'        => $r['invitado_empresa'] ?? '',
+            'tipo'           => $tipo['nombre'] ?? 'Reunión',
+            'con'            => (string) qv('SELECT nombre FROM usuarios WHERE id = ?', [(int)$r['usuario_id']]),
+            'cuando'         => agenda_chat_cuando($r, $tipo),
+            'antes'          => $antes ? agenda_chat_cuando($antes, $tipo) : '',
+            'origen'         => $origen['etiqueta'] ?? '',
+            'origen_detalle' => $origen['detalle'] ?? '',
+            'enlace'         => url_abs('reservas'),
+        ]);
+        $err = null;
+        $ok  = chat_publicar($texto, $err);
+        log_app('agenda.aviso_chat', ['tipo' => $ok ? 'sistema' : 'error', 'entidad' => 'reserva', 'entidad_id' => (int)$r['id'],
+            'detalle' => ($ok ? 'Aviso en Google Chat: ' : 'No salió el aviso en Google Chat: ') . $evento . ($ok ? '' : ' · ' . $err)]);
+        return $ok;
+    } catch (\Throwable $e) {
+        log_app('agenda.aviso_chat', ['tipo' => 'error', 'entidad' => 'reserva', 'entidad_id' => (int)($r['id'] ?? 0),
+            'detalle' => 'No salió el aviso en Google Chat: ' . recortar($e->getMessage(), 200)]);
+        return false;
+    }
 }
