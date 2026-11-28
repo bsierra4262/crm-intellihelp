@@ -79,3 +79,18 @@ ok('la de listas, por creador', str_contains($iSrc, "(l.creado_por = ? OR l.crea
 foreach (['campana-ver', 'campana-form', 'campana-accion', 'lista-ver', 'lista-form'] as $iPag) {
     ok("$iPag no muestra lo de otro usuario", str_contains((string) file_get_contents((getenv('CRM_SRC') ?: __DIR__ . '/../../app/web/app') . "/pages/$iPag.php"), '_visible('));
 }
+
+echo "== Agenda · De dónde vino cada reunión ==\n";
+$iO = fn(array $r, ?array $e = null, ?string $c = null) => reserva_origen($r, $e, $c);
+eq('con campaña es email marketing', $iO(['origen' => 'publica', 'campana_id' => 18], null, 'Retomando el contacto')['etiqueta'], 'Email marketing');
+eq('y dice qué campaña', $iO(['origen' => 'publica', 'campana_id' => 18], null, 'Retomando el contacto')['detalle'], 'Campaña «Retomando el contacto»');
+eq('desde la web es la página institucional', $iO(['origen' => 'web'], ['origen_pagina' => '/diagnostico-sin-cargo/'])['etiqueta'], 'Página institucional');
+eq('con la página', $iO(['origen' => 'web'], ['origen_pagina' => '/diagnostico-sin-cargo/'])['detalle'], 'intellihelp.tech/diagnostico-sin-cargo/');
+contiene('y si vino de un anuncio de Google', $iO(['origen' => 'web'], ['origen_pagina' => '/diagnostico-sin-cargo/', 'gclid' => 'x'])['detalle'], 'Google Ads');
+eq('el enlace del CRM sin campaña', $iO(['origen' => 'publica'])['etiqueta'], 'Enlace directo de la agenda');
+eq('la cargada a mano', $iO(['origen' => 'crm'])['etiqueta'], 'Cargada en el CRM');
+contiene('venía de LinkedIn', $iO(['origen' => 'publica'], ['referrer' => 'https://www.linkedin.com/in/x'])['detalle'], 'linkedin.com');
+$iV2 = ajustes_validar(['agenda_avisos_grupo' => 'no es mail'], fn($k, $d = null) => $d);
+ok('Ajustes rechaza un grupo de avisos que no es un correo', (bool) array_filter($iV2['errores'], fn($x) => str_contains($x, 'grupo de avisos')));
+$iSrcA = (string) file_get_contents((getenv('CRM_SRC') ?: __DIR__ . '/../../app/web/app') . '/agenda.php');
+ok('el aviso de reunión nueva también va al grupo', str_contains($iSrcA, 'agenda_avisar_grupo($r, $tipo, $origenR)'));

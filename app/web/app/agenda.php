@@ -1574,15 +1574,24 @@ function agenda_reserva_completar(int $reservaId): array
         // el cron la complete en otra vuelta.
         if ($primeraVez && !qv("SELECT 1 FROM notificaciones WHERE tipo = 'reunion' AND entidad = 'reserva'
                                 AND entidad_id = ? LIMIT 1", [$reservaId])) {
+            // De dónde vino (email marketing, página institucional, enlace o CRM).
+            $origenR = reserva_origen_de($r);
             notificar('reunion',
                 $r['invitado_nombre'] . ' agendó una reunión',
                 ['usuario_id' => $usuarioId,
                  'detalle'    => $tipo['nombre'] . ' · ' . fecha_hora((string)$r['inicia_el'])
                                . (!empty($r['invitado_empresa']) ? ' · ' . $r['invitado_empresa'] : '')
-                               . (($r['origen'] ?? '') === 'web' ? ' · desde la web' : '')
+                               . ' · ' . $origenR['etiqueta'] . ($origenR['detalle'] !== '' ? ' (' . $origenR['detalle'] . ')' : '')
                                . (empty($r['gcal_event_id']) ? ' · SIN evento en el calendario' : ''),
                  'entidad'    => 'reserva', 'entidad_id' => $reservaId,
                  'url'        => 'reservas']);
+            // Y al grupo de avisos de reuniones (Ajustes), si hay uno.
+            try {
+                agenda_avisar_grupo($r, $tipo, $origenR);
+            } catch (\Throwable $e) {
+                log_app('agenda.aviso_grupo_error', ['tipo' => 'error', 'entidad' => 'reserva', 'entidad_id' => $reservaId,
+                    'detalle' => recortar($e->getMessage(), 200)]);
+            }
         }
 
         if (empty($r['avisada_en']) && agenda_avisar($r, $tipo, 'confirmacion')) {
@@ -2493,4 +2502,129 @@ function agenda_invitados_fijos(): array
 {
     $lista = array_map('normalizar_email', explode(',', (string) setting_get('agenda_invitados_fijos', '')));
     return array_values(array_unique(array_filter($lista, 'email_valido')));
+}
+
+/**
+ * De dónde vino una reunión, dicho igual en todos lados (la lista de
+ * reservas, el aviso del CRM y el correo al grupo de avisos). Pura.
+ *
+ *   · 'email'  Email marketing: tocó el enlace de un correo de campaña
+ *              (la reserva tiene campana_id).
+ *   · 'web'    Página institucional: la reservó en intellihelp.tech (API de
+ *              la web); el detalle dice la página y si vino de un anuncio.
+ *   · 'enlace' Enlace directo de la agenda del CRM (/r/<usuario>/<tipo>)
+ *              sin campaña: alguien se lo pasó o lo puso en su firma.
+ *   · 'crm'    La cargó alguien del equipo desde el CRM.
+ *
+ * @param array       $r        la reserva (origen, campana_id)
+ * @param array|null  $entrada  su fila de entradas_web, si la hay
+ * @param string|null $campana  nombre de la campaña, si se conoce
+ * @return array{clave:string, etiqueta:string, detalle:string}
+ */
+function reserva_origen(array $r, ?array $entrada = null, ?string $campana = null): array
+{
+    $e = $entrada ?? [];
+    $v = static fn(string $k): string => trim((string)($e[$k] ?? ''));
+    // De qué anuncio o red vino, si se sabe.
+    $anuncio = $v('gclid') !== '' ? 'Google Ads' : ($v('li_fat_id') !== '' ? 'LinkedIn Ads' : '');
+    if ($anuncio === '' && $v('utm_source') !== '') {
+        $anuncio = $v('utm_source') . ($v('utm_medium') !== '' ? ' / ' . $v('utm_medium') : '')
+                 . ($v('utm_campaign') !== '' ? ' · ' . $v('utm_campaign') : '');
+    }
+    $venia = '';
+    if ($v('referrer') !== '') {
+        $host = preg_replace('/^www\./', '', (string) parse_url($v('referrer'), PHP_URL_HOST));
+        if ($host !== '' && $host !== 'intellihelp.tech') { $venia = 'venía de ' . $host; }
+    }
+
+    if (!empty($r['campana_id'])) {
+        return ['clave' => 'email', 'etiqueta' => 'Email marketing',
+                'detalle' => 'Campaña «' . ($campana ?: '#' . (int)$r['campana_id']) . '»'];
+    }
+    if (($r['origen'] ?? '') === 'web') {
+        $pagina = preg_replace('#^crm:#', '', $v('origen_pagina'));
+        $det = $pagina !== '' ? 'intellihelp.tech' . (str_starts_with($pagina, '/') ? $pagina : '/' . $pagina) : 'intellihelp.tech';
+        return ['clave' => 'web', 'etiqueta' => 'Página institucional',
+                'detalle' => implode(' · ', array_filter([$det, $anuncio, $venia]))];
+    }
+    if (($r['origen'] ?? '') === 'crm') {
+        return ['clave' => 'crm', 'etiqueta' => 'Cargada en el CRM', 'detalle' => ''];
+    }
+    return ['clave' => 'enlace', 'etiqueta' => 'Enlace directo de la agenda',
+            'detalle' => implode(' · ', array_filter([$anuncio, $venia]))];
+}
+
+/** El origen de una reserva guardada, buscando su entrada de la web y su campaña. */
+function reserva_origen_de(array $r): array
+{
+    $entrada = null;
+    $campana = null;
+    try {
+        // La entrada de la web apunta a la primera reserva de la cadena (si se movió).
+        $id = (int)$r['id'];
+        for ($i = 0; $i < 20 && $id; $i++) {
+            $entrada = q1('SELECT canal, origen_pagina, utm_source, utm_medium, utm_campaign, gclid, li_fat_id, referrer
+                           FROM entradas_web WHERE reserva_id = ? LIMIT 1', [$id]);
+            if ($entrada) { break; }
+            $id = (int) qv('SELECT reprogramada_de FROM agenda_reservas WHERE id = ?', [$id]);
+        }
+        if (!empty($r['campana_id'])) {
+            $campana = (string) qv('SELECT nombre FROM campanas WHERE id = ?', [(int)$r['campana_id']]) ?: null;
+        }
+    } catch (\Throwable $e) {
+        // Sin el detalle, igual se sabe lo principal por la propia reserva.
+    }
+    return reserva_origen($r, $entrada ?: null, $campana);
+}
+
+/**
+ * Correo de aviso al grupo de reuniones (ajuste `agenda_avisos_grupo`, en
+ * Ajustes → Reuniones agendadas; por ejemplo un grupo de Google como
+ * avisos-reuniones@intellihelp.tech). Sale de la casilla por defecto
+ * (la de ITHOS). Uno por reunión nueva: lo llama agenda_reserva_completar()
+ * sólo la primera vez.
+ *
+ * @return bool true si se mandó; false si no hay grupo cargado o falló
+ */
+function agenda_avisar_grupo(array $r, array $tipo, ?array $origen = null): bool
+{
+    $grupo = normalizar_email((string) setting_get('agenda_avisos_grupo', ''));
+    if (!email_valido($grupo)) { return false; }
+    $origen ??= reserva_origen_de($r);
+    $con    = (string) qv('SELECT nombre FROM usuarios WHERE id = ?', [(int)$r['usuario_id']]);
+    $cuando = ucfirst(fecha_larga(substr(agenda_local(strtotime((string)$r['inicia_el']), $tipo), 0, 10)))
+            . ', ' . agenda_local(strtotime((string)$r['inicia_el']), $tipo, 'H:i') . ' h';
+    $filas = [
+        'Cuándo'   => $cuando,
+        'Con'      => $con,
+        'Reunión'  => (string)$tipo['nombre'],
+        'Invitado' => (string)$r['invitado_nombre'],
+        'Empresa'  => (string)($r['invitado_empresa'] ?? ''),
+        'Mail'     => (string)$r['invitado_email'],
+        'Teléfono' => (string)($r['invitado_telefono'] ?? ''),
+        'Origen'   => $origen['etiqueta'] . ($origen['detalle'] !== '' ? ' — ' . $origen['detalle'] : ''),
+        'Comentario' => trim((string)($r['comentario'] ?? '')),
+        'Meet'     => (string)($r['meet_url'] ?? ''),
+    ];
+    $filas = array_filter($filas, fn($x) => $x !== '');
+    $asunto = 'Nueva reunión: ' . $r['invitado_nombre']
+            . (!empty($r['invitado_empresa']) ? ' (' . $r['invitado_empresa'] . ')' : '')
+            . ' · ' . $origen['etiqueta'];
+    $html = '<p style="font-family:Arial,sans-serif;font-size:14px">Se agendó una reunión nueva.</p>'
+          . '<table style="font-family:Arial,sans-serif;font-size:14px;border-collapse:collapse">';
+    $texto = "Se agendó una reunión nueva.\n\n";
+    foreach ($filas as $k => $val) {
+        $celda = $k === 'Meet' ? '<a href="' . e($val) . '">' . e($val) . '</a>' : nl2br(e($val));
+        $html .= '<tr><td style="padding:4px 14px 4px 0;color:#6b6577;vertical-align:top"><strong>' . e($k) . '</strong></td>'
+               . '<td style="padding:4px 0">' . $celda . '</td></tr>';
+        $texto .= $k . ': ' . $val . "\n";
+    }
+    $enlace = url_abs('reservas');
+    $html .= '</table><p style="font-family:Arial,sans-serif;font-size:13px"><a href="' . e($enlace) . '">Ver en el CRM</a></p>';
+    $texto .= "\nVer en el CRM: " . $enlace . "\n";
+    $err = null;
+    $ok = enviar_correo_simple($grupo, $asunto, $html, $err, ['texto' => $texto]);
+    log_app('agenda.aviso_grupo', ['tipo' => $ok ? 'sistema' : 'error', 'entidad' => 'reserva', 'entidad_id' => (int)$r['id'],
+        'detalle' => ($ok ? 'Aviso al grupo ' : 'No salió el aviso al grupo ') . $grupo . ($ok ? '' : ': ' . $err)]);
+    return $ok;
 }
