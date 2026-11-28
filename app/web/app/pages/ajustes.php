@@ -65,6 +65,17 @@ if (is_post()) {
             : ['error', 'No se pudo abrir la casilla: ' . $err];
         log_app('ajustes.probar_imap', ['detalle' => $aviso[1]]);
 
+    } elseif ($accion === 'probar_chat') {
+        // Un mensaje al espacio de Google Chat de reuniones, como el de RRHH.
+        $err = null;
+        $quien = auth_user()['nombre'] ?? 'Alguien del equipo';
+        $aviso = chat_publicar("✅ *Avisos de reuniones conectados*\n" . $quien
+                    . " probó el aviso desde el CRM. Acá se van a publicar las reuniones nuevas, reprogramadas y canceladas.\n👉 "
+                    . url_abs('reservas'), $err)
+            ? ['success', 'Mensaje de prueba publicado en el espacio de Google Chat.']
+            : ['error', 'No se pudo publicar: ' . $err];
+        log_app('ajustes.probar_chat', ['detalle' => $aviso[1]]);
+
     } elseif ($accion === 'limpiar_prueba') {
         // Saca los datos que sembró el sistema para probar el circuito, y NADA
         // más: los identificadores quedaron anotados al crearlos, así que no
