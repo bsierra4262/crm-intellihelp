@@ -93,6 +93,13 @@ function ajustes_validar(array $post, callable $actual): array
         else { $valores['empresa_email'] = $v; }
     }
 
+    $v = $txt('agenda_avisos_grupo');
+    if ($v !== null) {
+        $v = normalizar_email($v);
+        if ($v !== '' && !email_valido($v)) { $errores[] = 'El correo del grupo de avisos de reuniones no es válido.'; }
+        else { $valores['agenda_avisos_grupo'] = $v; }
+    }
+
     $v = $txt('agenda_invitados_fijos');
     if ($v !== null) {
         $lista = array_values(array_unique(array_map('normalizar_email',

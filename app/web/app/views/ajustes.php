@@ -316,6 +316,13 @@ $enProduccion = (string) setting_get('app_entorno', 'testing') !== 'testing';
                 <i class="hint">Separados por coma. Se suman al evento de Google Calendar de toda reunión que
                     agende un cliente (desde la web o desde una campaña), además de quien la atiende.</i>
             </label>
+            <label class="fld wide"><span>Grupo que recibe el aviso de cada reunión</span>
+                <input type="email" name="agenda_avisos_grupo" value="<?= e($s('agenda_avisos_grupo')) ?>" maxlength="190"
+                       placeholder="avisos-reuniones@intellihelp.tech">
+                <i class="hint">Un grupo de Google (o cualquier correo). Por cada reunión nueva le llega un mail desde la
+                    casilla por defecto con quién, cuándo, con quién del equipo y de dónde vino (email marketing,
+                    página institucional, enlace directo o CRM). Vacío: no se manda.</i>
+            </label>
         </div>
     </div>
 

@@ -531,6 +531,12 @@ table.grid tfoot .totals td{background:var(--soft);font-weight:700;border-top:2p
 .badge-info{background:var(--primary-050);color:var(--primary);box-shadow:inset 0 0 0 1px var(--lilac)}
 .badge-neutral{background:var(--line-soft);color:var(--muted)}
 .badge-cool{background:var(--info-bg);color:var(--info)}
+/* De dónde vino una reunión (reserva_origen): un color por origen, para
+ * distinguirlos de un vistazo en la lista de reservas. */
+.origen-email{background:var(--primary);color:#fff}
+.origen-web{background:var(--info-bg);color:var(--info)}
+.origen-enlace{background:var(--primary-050);color:var(--primary);box-shadow:inset 0 0 0 1px var(--lilac)}
+.origen-crm{background:var(--line-soft);color:var(--muted)}
 .chip{display:inline-flex;align-items:center;gap:.35rem;padding:.15rem .55rem;border-radius:var(--pill);
   font-size:11px;font-weight:700;background:var(--primary-050);color:var(--primary-700)}
 

@@ -10,12 +10,12 @@
 //    · $data ..... paginación (paginar()) + total
 //
 //  Acciones por fila confirmada: mover (link a `reserva-mover`) y cancelar
-//  (POST con CSRF a `reserva-accion`, con confirmación). La columna «Llegó
-//  por» cae en el `origen` de la reserva si no hay entrada de la web.
+//  (POST con CSRF a `reserva-accion`, con confirmación). La columna «Origen»
+//  sale de reserva_origen() (agenda.php): email marketing (con la campaña),
+//  página institucional (con la página y el anuncio), enlace directo o CRM.
 // ============================================================
 $llego = $llego ?? [];
 $feriados = $feriados ?? [];
-$origenes = ['web' => 'Sitio web', 'publica' => 'Agenda pública', 'crm' => 'Desde el CRM'];
 ?>
 <div class="page-head" data-vivo="cabecera">
     <div>
@@ -39,6 +39,14 @@ $origenes = ['web' => 'Sitio web', 'publica' => 'Agenda pública', 'crm' => 'Des
                 <?php endforeach; ?>
             </select>
         </label>
+        <label><span>Origen</span>
+            <select name="origen" data-auto>
+                <option value="">Todos</option>
+                <?php foreach (['email' => 'Email marketing', 'web' => 'Página institucional', 'enlace' => 'Enlace directo de la agenda', 'crm' => 'Cargada en el CRM'] as $k => $et): ?>
+                    <option value="<?= e($k) ?>" <?= ($f['origen'] ?? '') === $k ? 'selected' : '' ?>><?= e($et) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
     </div>
     <div class="filter-actions">
         <button class="btn btn-primary btn-sm"><?= icon('filtro', 15) ?>Filtrar</button>
@@ -55,7 +63,7 @@ $origenes = ['web' => 'Sitio web', 'publica' => 'Agenda pública', 'crm' => 'Des
         <table class="grid">
             <thead>
                 <tr><th>Cuándo</th><th>Invitado</th><th class="prio-2">Empresa</th><th>Tipo</th>
-                    <th class="prio-3">Con</th><th class="prio-2">Llegó por</th><th>Estado</th><th class="acts">Acciones</th></tr>
+                    <th class="prio-3">Con</th><th>Origen</th><th>Estado</th><th class="acts">Acciones</th></tr>
             </thead>
             <tbody>
             <?php if (!$rows): ?>
@@ -84,17 +92,12 @@ $origenes = ['web' => 'Sitio web', 'publica' => 'Agenda pública', 'crm' => 'Des
                     <td data-label="Empresa" class="prio-2"><?= e(recortar($r['invitado_empresa'], 28) ?: '—') ?></td>
                     <td data-label="Tipo"><?= e($r['tipo']) ?></td>
                     <td data-label="Con" class="prio-3"><?= e($r['usuario']) ?></td>
-                    <td data-label="Llegó por" class="prio-2">
-                        <?php if (isset($llego[(int)$r['id']])): $ew = $llego[(int)$r['id']]; ?>
-                            <div class="cell-main">
-                                <span><?= e($ew['canal'] ?: '—') ?></span>
-                                <?php if (!empty($ew['origen_pagina'])): ?>
-                                    <small>Desde la página <?= e(recortar(preg_replace('#^crm:#', '', (string)$ew['origen_pagina']), 32)) ?></small>
-                                <?php endif; ?>
-                            </div>
-                        <?php else: ?>
-                            <?= e($origenes[$r['origen'] ?? ''] ?? '—') ?>
-                        <?php endif; ?>
+                    <td data-label="Origen">
+                        <?php $or = reserva_origen($r, $llego[(int)$r['id']] ?? null, $r['campana_nombre'] ?? null); ?>
+                        <div class="cell-main">
+                            <span class="badge origen-<?= e($or['clave']) ?>"><?= e($or['etiqueta']) ?></span>
+                            <?php if ($or['detalle'] !== ''): ?><small><?= e(recortar($or['detalle'], 48)) ?></small><?php endif; ?>
+                        </div>
                     </td>
                     <td data-label="Estado">
                         <span class="badge <?= $r['estado'] === 'confirmada' ? 'badge-ok' : 'badge-neutral' ?>"><?= e(ucfirst($r['estado'])) ?></span>

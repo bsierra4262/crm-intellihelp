@@ -22,7 +22,10 @@ require_login();
 $f = [
     'estado' => $_GET['estado'] ?? 'confirmada',
     'q'      => trim((string)($_GET['q'] ?? '')),
-    'todos'  => $_GET['todos'] ?? '',
+    // Al entrar, el administrador ve las de todo el equipo; el resto, las suyas.
+    // Con el formulario enviado manda el interruptor.
+    'todos'  => $_GET['todos'] ?? ((!$_GET || array_keys($_GET) === ['r']) && auth_is_admin() ? '1' : ''),
+    'origen' => (string)($_GET['origen'] ?? ''),
     'page'   => $_GET['page'] ?? 1,
 ];
 
@@ -35,14 +38,23 @@ if ($f['q']) {
     $like = '%' . $f['q'] . '%';
     array_push($p, $like, $like, $like);
 }
+// De dónde vino (reserva_origen en agenda.php): mismo criterio que la columna.
+$porOrigen = [
+    'email'  => 'r.campana_id IS NOT NULL',
+    'web'    => "r.campana_id IS NULL AND r.origen = 'web'",
+    'enlace' => "r.campana_id IS NULL AND (r.origen = 'publica' OR r.origen IS NULL)",
+    'crm'    => "r.campana_id IS NULL AND r.origen = 'crm'",
+];
+if (isset($porOrigen[$f['origen']])) { $w[] = $porOrigen[$f['origen']]; } else { $f['origen'] = ''; }
 $where = 'WHERE ' . implode(' AND ', $w);
 
 $total = (int) qv("SELECT COUNT(*) FROM agenda_reservas r $where", $p);
 $pg    = paginar($total, $f['page'], 25);
-$rows  = q("SELECT r.*, t.nombre AS tipo, u.nombre AS usuario
+$rows  = q("SELECT r.*, t.nombre AS tipo, u.nombre AS usuario, ca.nombre AS campana_nombre
             FROM agenda_reservas r
             JOIN agenda_tipos t ON t.id = r.tipo_id
             JOIN usuarios u     ON u.id = r.usuario_id
+            LEFT JOIN campanas ca ON ca.id = r.campana_id
             $where ORDER BY r.inicia_el DESC LIMIT {$pg['per']} OFFSET {$pg['offset']}", $p)->fetchAll();
 
 // Por dónde llegó cada reunión: la entrada de la web apunta a la primera
@@ -78,7 +90,8 @@ try {
         $ids = array_values(array_unique($raiz));
         $ph  = implode(', ', array_fill(0, count($ids), '?'));
         $porRaiz = [];
-        foreach (q("SELECT reserva_id, canal, origen_pagina FROM entradas_web WHERE reserva_id IN ($ph)", $ids)
+        foreach (q("SELECT reserva_id, canal, origen_pagina, utm_source, utm_medium, utm_campaign, gclid, li_fat_id, referrer
+                    FROM entradas_web WHERE reserva_id IN ($ph)", $ids)
                  ->fetchAll() as $ew) {
             $porRaiz[(int)$ew['reserva_id']] = $ew;
         }
