@@ -85,7 +85,7 @@ $vistas = ['pendientes' => 'Pendientes', 'hoy' => 'Hoy', 'semana' => 'Esta seman
         <table class="grid">
             <thead>
                 <tr>
-                    <th>Asunto</th>
+                    <th class="w-main">Asunto</th>
                     <th>Tipo</th>
                     <th>Vencimiento</th>
                     <th class="prio-2">Relacionado con</th>

@@ -100,7 +100,7 @@
                              entera: repasar 100 fichas de a una sería tan lento
                              que nadie lo haría. */ ?>
                     <th class="w-check"><input type="checkbox" data-marcar-todo aria-label="Marcar todas"></th>
-                    <th>Empresa</th>
+                    <th class="w-main">Empresa</th>
                     <th class="num">Contactos</th>
                     <th class="prio-2">Tipo</th>
                     <th class="prio-3">Teléfono</th>

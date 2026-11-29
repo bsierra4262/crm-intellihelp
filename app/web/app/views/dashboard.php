@@ -101,12 +101,12 @@ $pendientes = (int)($m['cont_pend'] ?? 0) + (int)($m['cta_pend'] ?? 0);
         <a class="card stat stat-link" href="<?= e(url('embudo')) ?>">
             <span class="stat-label">Embudo abierto</span>
             <?php /* Por moneda, sin convertir: pesos y dólares por separado. */ ?>
-            <span class="stat-value"><?= e(money_por_moneda((array)($emb['total'] ?? []))) ?></span>
+            <span class="stat-value money"><?= e(money_por_moneda((array)($emb['total'] ?? []))) ?></span>
             <span class="stat-foot"><?= (int)($emb['n'] ?? 0) ?> negocios · <?= e(money_por_moneda((array)($emb['ponderado'] ?? []))) ?> ponderado</span>
         </a>
         <div class="card stat">
             <span class="stat-label">Ganado este mes</span>
-            <span class="stat-value accent"><?= e(money_por_moneda($ganadoMes)) ?></span>
+            <span class="stat-value accent money"><?= e(money_por_moneda($ganadoMes)) ?></span>
             <?php // La consulta suma desde el 1.º del mes: eso es lo que se muestra. ?>
             <span class="stat-foot">desde el <?= date('01/m') ?></span>
         </div>

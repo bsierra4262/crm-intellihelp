@@ -70,7 +70,7 @@
         <table class="grid">
             <thead>
                 <tr>
-                    <th>Negocio</th>
+                    <th class="w-main">Negocio</th>
                     <th>Empresa</th>
                     <th>Etapa</th>
                     <th class="num">Importe</th>
