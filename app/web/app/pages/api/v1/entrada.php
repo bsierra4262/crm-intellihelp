@@ -79,6 +79,23 @@ try {
         api_responder(200, $respuesta);
     }
 
+    // Un bot (entrada_web_spam): queda en la pantalla de entradas como
+    // descartada y con el motivo, pero no crea contacto, empresa, nota, tarea
+    // ni alerta. A la web se le contesta como a cualquier consulta: si supiera
+    // que la descartamos, el bot aprende a esquivarlo; y la web no reintenta.
+    $spam = entrada_web_spam($d);
+    if ($spam !== null) {
+        $respuesta = ['ok' => true, 'repetida' => false, 'entrada_id' => $entradaId];
+        entrada_web_actualizar($entradaId, [
+            'estado'    => 'descartada',
+            'error'     => 'parece un bot: ' . $spam,
+            'respuesta' => api_respuesta_guardable(201, $respuesta),
+        ]);
+        log_app('api.entrada_spam', ['tipo' => 'sistema', 'entidad' => 'entrada_web', 'entidad_id' => $entradaId,
+            'detalle' => 'Consulta descartada por parecer un bot: ' . $spam]);
+        api_responder(201, $respuesta);
+    }
+
     entrada_web_consulta($entradaId, $d);
 
     $respuesta = ['ok' => true, 'repetida' => false, 'entrada_id' => $entradaId];
