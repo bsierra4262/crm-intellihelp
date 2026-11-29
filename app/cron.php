@@ -326,6 +326,15 @@ try {
             log_app('cron.reservas', ['tipo' => 'sistema', 'actor' => 'cron', 'detalle' => end($lineas)]);
         }
     }
+    // Reuniones terminadas en las que entró alguien del equipo al Meet: la
+    // actividad se marca como hecha sola (meet.php).
+    if (function_exists('agenda_marcar_realizadas')) {
+        $n = agenda_marcar_realizadas();
+        if ($n) {
+            $lineas[] = "reuniones: $n marcadas como hechas (entraron al Meet)";
+            log_app('cron.reservas', ['tipo' => 'sistema', 'actor' => 'cron', 'detalle' => end($lineas)]);
+        }
+    }
     // Lo que Google no aceptó al mover o cancelar una reunión (la base ya
     // tiene el cambio): se reintenta mover o borrar el evento.
     if (function_exists('agenda_sincronizar_google')) {

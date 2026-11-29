@@ -180,6 +180,7 @@ require APP . '/mensajes.php';
 require APP . '/datos_prueba.php';
 require APP . '/modulos.php';
 require APP . '/agenda.php';
+require APP . '/meet.php';
 require APP . '/notificaciones.php';
 
 // ---- Registro de errores en la auditoría ----

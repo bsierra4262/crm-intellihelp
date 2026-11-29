@@ -96,6 +96,7 @@ require $SRC . '/imap.php';
 require $SRC . '/google.php';
 require $SRC . '/gcal.php';
 require $SRC . '/agenda.php';
+require $SRC . '/meet.php';
 require $SRC . '/api.php';
 
 // ---- Andamiaje mínimo ----
