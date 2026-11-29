@@ -120,12 +120,12 @@ sola.
     <td width="50%"><b>Plantillas por servicio</b><br><img src="docs/screenshots/plantillas.png" alt="Plantillas"></td>
   </tr>
   <tr>
+    <td width="50%"><b>Una campaña por dentro: pasos, números y vista previa</b><br><img src="docs/screenshots/campana-ficha.png" alt="Detalle de una campaña"></td>
     <td width="50%"><b>Listas de distribución</b><br><img src="docs/screenshots/listas.png" alt="Listas"></td>
-    <td width="50%"><b>Detalle de una lista</b><br><img src="docs/screenshots/lista-ficha.png" alt="Detalle de lista"></td>
   </tr>
   <tr>
+    <td width="50%"><b>Detalle de una lista</b><br><img src="docs/screenshots/lista-ficha.png" alt="Detalle de lista"></td>
     <td width="50%"><b>Alertas: respuestas, rebotes y reuniones</b><br><img src="docs/screenshots/alertas.png" alt="Alertas"></td>
-    <td width="50%"><b>Importación desde CSV</b><br><img src="docs/screenshots/importar.png" alt="Importar datos"></td>
   </tr>
 </table>
 
@@ -137,6 +137,8 @@ sola.
     <td width="50%"><b>Reuniones reservadas</b><br><img src="docs/screenshots/reservas.png" alt="Reservas"></td>
   </tr>
 </table>
+
+<p align="center"><b>Entradas desde la web</b> (de dónde vino cada consulta y cada reunión: la página, el anuncio o la campaña de correo)<br><img src="docs/screenshots/entradas-web.png" alt="Entradas desde la web" width="100%"></p>
 
 <p align="center"><b>Feriados del año</b> (calendario oficial, nacionales y regionales: esos días la agenda no ofrece horarios)<br><img src="docs/screenshots/feriados.png" alt="Feriados" width="100%"></p>
 
@@ -153,7 +155,7 @@ sola.
   </tr>
   <tr>
     <td width="50%"><b>Papelera con restauración</b><br><img src="docs/screenshots/papelera.png" alt="Papelera"></td>
-    <td width="50%"></td>
+    <td width="50%"><b>Importación desde CSV</b><br><img src="docs/screenshots/importar.png" alt="Importar datos"></td>
   </tr>
 </table>
 
@@ -198,6 +200,15 @@ La barra lateral se guarda y sale como cajón; las tablas pasan a tarjetas, una 
   se archiva sin que nadie tenga que hacerlo a mano.
 - **Agenda propia con Google Meet.** Sin Calendly ni Cal.com. Ver
   [Agenda de reuniones](#agenda-de-reuniones).
+- **Cada reunión dice de dónde vino.** Página institucional (con la página y el anuncio), campaña
+  de correo, enlace directo o cargada en el CRM. Cada reunión nueva, reprogramada o cancelada se
+  avisa en un espacio de **Google Chat** del equipo.
+- **Reuniones hechas, solas.** Cuando termina una reunión, el CRM mira en Google Meet si entró
+  alguien del equipo y, si entró, la marca como hecha. Si no entró nadie, queda vencida para que
+  alguien la revise.
+- **Campañas en texto plano.** Además del editor visual, plantillas de texto sin diseño (como un
+  correo escrito a mano). Las respuestas con «BAJA», «falleció» o «ya no trabaja acá» se
+  resuelven solas: el contacto va a la papelera y la dirección, a la lista negra.
 - **Migración desde Zoho sin duplicar.** Ver [Migración](#migración-desde-zoho-crm).
 - **Auditoría total.** Cada acción, acceso y error —del servidor y del navegador— queda
   registrado y es consultable.

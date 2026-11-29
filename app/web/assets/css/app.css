@@ -355,6 +355,10 @@ a.me:hover{background:rgba(255,255,255,.09);color:#fff}
 .stat-label{font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.3}
 .stat-value{font-size:26px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1;
   word-break:break-word}
+/* Los montos son largos («$ 42.300.000,00»): con 26px se partían en tres
+   renglones en una tarjeta de 1440px. Se achican con el ancho y sólo se
+   cortan entre palabras, nunca en medio del número. */
+.stat-value.money{font-size:clamp(16px,1.3vw,24px);word-break:normal;overflow-wrap:normal}
 .stat-value.accent{color:var(--accent-600)} .stat-value.warn{color:var(--warn)} .stat-value.danger{color:var(--danger)}
 .stat-foot{font-size:12px;color:var(--muted);line-height:1.35}
 .stat-link{color:inherit;transition:.15s}
@@ -400,6 +404,8 @@ table.grid th.acts,table.grid td.acts{width:104px}
 /* Si la columna lleva botones con texto («Restaurar», «Volver a feriado»), 104px no alcanzan y el botón quedaba cortado. */
 @media (min-width:769px){ table.grid:has(td.acts .btn) th.acts,table.grid:has(td.acts .btn) td.acts{width:13rem} }
 table.grid th.num,table.grid td.num{width:92px}
+/* La columna principal (el nombre) tiene más lugar: era la que más se cortaba. */
+@media (min-width:769px){ table.grid th.w-main{width:20%} }
 table.grid th.w-estado,table.grid td.w-estado{width:124px}
 table.grid th.w-fecha,table.grid td.w-fecha{width:132px}
 table.grid thead th{background:var(--canvas);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;position:sticky;top:0;z-index:1}
@@ -420,7 +426,7 @@ table.grid tfoot .totals td{background:var(--soft);font-weight:700;border-top:2p
 /* Prioridad de columnas: se ocultan progresivamente antes de pasar a tarjetas.
  * Cada vista marca sus columnas prescindibles con .prio-2 a .prio-4 (la 4 es
  * la primera en irse). */
-@media (min-width:769px) and (max-width:1300px){ table.grid .prio-4{display:none} }
+@media (min-width:769px) and (max-width:1500px){ table.grid .prio-4{display:none} }
 @media (min-width:769px) and (max-width:1080px){ table.grid .prio-3{display:none} }
 @media (min-width:769px) and (max-width:940px){  table.grid .prio-2{display:none} }
 /* En el celular cada fila se vuelve una tarjeta y cada celda un renglón

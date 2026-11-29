@@ -80,7 +80,7 @@
         <table class="grid">
             <thead>
                 <tr>
-                    <th>Campaña</th>
+                    <th class="w-main">Campaña</th>
                     <th>Estado</th>
                     <th>Avance</th>
                     <th class="num prio-2">Respuestas</th>

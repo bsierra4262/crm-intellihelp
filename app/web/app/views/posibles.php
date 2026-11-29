@@ -94,7 +94,7 @@ $colorEstado = [
         <table class="grid">
             <thead>
                 <tr>
-                    <th>Persona</th>
+                    <th class="w-main">Persona</th>
                     <th>Empresa</th>
                     <th>Estado</th>
                     <th class="prio-2">Correo</th>
