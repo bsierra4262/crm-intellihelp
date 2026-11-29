@@ -327,7 +327,8 @@ a.me:hover{background:rgba(255,255,255,.09);color:#fff}
 .menu-btn{display:none}
 .scrim{display:none}
 
-.content{flex:1;max-width:1500px;width:100%;margin:0 auto;padding:1.5rem clamp(1rem,3vw,1.75rem)}
+/* Ocupa todo el ancho que deja el menú, en cualquier pantalla (antes topaba en 1500px y en monitores grandes quedaba una franja vacía). */
+.content{flex:1;min-width:0;width:100%;margin:0 auto;padding:1.5rem clamp(1rem,3vw,2.25rem)}
 .content.narrow{max-width:1100px}
 .foot{text-align:center;color:var(--muted);font-size:12px;padding:1.25rem}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;margin-bottom:1.25rem;flex-wrap:wrap}
@@ -396,6 +397,8 @@ table.grid th,table.grid td{padding:.7rem .9rem;text-align:left;border-bottom:1p
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
 /* Columnas de ancho propio: lo demás se reparte lo que queda. */
 table.grid th.acts,table.grid td.acts{width:104px}
+/* Si la columna lleva botones con texto («Restaurar», «Volver a feriado»), 104px no alcanzan y el botón quedaba cortado. */
+@media (min-width:769px){ table.grid:has(td.acts .btn) th.acts,table.grid:has(td.acts .btn) td.acts{width:13rem} }
 table.grid th.num,table.grid td.num{width:92px}
 table.grid th.w-estado,table.grid td.w-estado{width:124px}
 table.grid th.w-fecha,table.grid td.w-fecha{width:132px}
@@ -448,6 +451,14 @@ table.grid tfoot .totals td{background:var(--soft);font-weight:700;border-top:2p
      hace falta más: los iconos de acción se agrandan sin cambiar de aspecto. */
   table.grid td.acts .act{min-width:40px;min-height:40px}
   table.grid td.acts{justify-content:flex-end}
+  /* Las columnas de ancho propio (acciones, números, estado, fecha) ganaban por
+     especificidad al `width:auto` de arriba y en la tarjeta quedaban de 104px:
+     el rótulo se salía por la izquierda y el texto de los botones se partía
+     letra por letra. */
+  table.grid td.acts,table.grid td.num,table.grid td.w-estado,table.grid td.w-fecha{width:100%}
+  table.grid td .btn{overflow-wrap:normal;white-space:nowrap;flex:none}
+  table.grid td.acts{flex-wrap:wrap;gap:.4rem}
+  table.grid td.acts::before{margin-right:auto}
   table.grid .empty{display:block;text-align:center}
   .table-card{background:transparent;border:none;box-shadow:none}
 }
