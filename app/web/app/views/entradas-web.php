@@ -26,7 +26,7 @@ $estados = [
     'ok'         => ['badge-ok',      'Entró'],
     'procesando' => ['badge-info',    'En proceso'],
     'error'      => ['badge-rej',     'Con error'],
-    'descartada' => ['badge-neutral', 'Repetida'],
+    'descartada' => ['badge-neutral', 'Descartada'],
 ];
 $reunion = [
     'confirmada'   => 'Confirmada',

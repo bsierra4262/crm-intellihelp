@@ -84,7 +84,7 @@ if (($_GET['exportar'] ?? '') === '1') {
                       r.inicia_el AS reserva_inicio, r.estado AS reserva_estado, u.nombre AS propietario '
             . entradas_web_from() . " $where ORDER BY " . entradas_web_orden($f['orden']), $p)->fetchAll();
     $tipos   = ['consulta' => 'Consulta', 'reserva' => 'Reunión'];
-    $estados = ['procesando' => 'En proceso', 'ok' => 'Entró', 'error' => 'Con error', 'descartada' => 'Repetida'];
+    $estados = ['procesando' => 'En proceso', 'ok' => 'Entró', 'error' => 'Con error', 'descartada' => 'Descartada (repetida o bot)'];
     foreach ($rows as &$r) {
         $r['tipo_txt']   = $tipos[$r['tipo']] ?? $r['tipo'];
         $r['estado_txt'] = $estados[$r['estado']] ?? $r['estado'];

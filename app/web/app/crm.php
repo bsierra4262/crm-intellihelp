@@ -1918,6 +1918,39 @@ function entrada_web_duplicada(array $d, ?int $tokenId, string $idem, int $minut
 }
 
 /**
+ * ¿La consulta tiene pinta de bot? Devuelve el motivo, o null si parece de una
+ * persona. Pura, para poder probarla.
+ *
+ * Conservadora a propósito: descartar a un cliente de verdad es peor que dejar
+ * pasar un bot (que igual se borra a mano). Cada regla es algo que una persona
+ * no hace:
+ *   · el mismo texto en nombre, empresa y mensaje (el bot del 27/11/2026
+ *     escribió «Daniel Semly» en los tres);
+ *   · un enlace en el nombre o en la empresa;
+ *   · un mensaje que es casi sólo enlaces (tres o más).
+ *
+ * @param array $d nombre, empresa, mensaje (ya limpios)
+ */
+function entrada_web_spam(array $d): ?string
+{
+    $norm = static fn($s): string => mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string)$s)));
+    $nombre  = $norm($d['nombre'] ?? '');
+    $empresa = $norm($d['empresa'] ?? '');
+    $mensaje = $norm($d['mensaje'] ?? '');
+    if ($nombre !== '' && $nombre === $empresa && $nombre === $mensaje) {
+        return 'el mismo texto en nombre, empresa y mensaje';
+    }
+    $enlace = '#(https?://|www\.)#i';
+    if (preg_match($enlace, $nombre) || preg_match($enlace, $empresa)) {
+        return 'un enlace en el nombre o la empresa';
+    }
+    if (preg_match_all('#https?://#i', $mensaje) >= 3) {
+        return 'un mensaje lleno de enlaces';
+    }
+    return null;
+}
+
+/**
  * Actualiza una entrada (estado, error, respuesta y lo que se creó en el CRM).
  *
  * La clave de idempotencia y el token no se pueden cambiar: son la identidad
