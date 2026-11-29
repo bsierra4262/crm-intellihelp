@@ -112,7 +112,8 @@ $pendientes = (int)($m['cont_pend'] ?? 0) + (int)($m['cta_pend'] ?? 0);
         </div>
     <?php endif; ?>
     <?php if ($verActividades): ?>
-        <a class="card stat stat-link" href="<?= e(url('actividades?vencidas=1')) ?>">
+        <?php // Lleva el mismo alcance que el número: «Todo» = todo el equipo (propietario_id vacío), «Sólo lo mío» = las propias. ?>
+        <a class="card stat stat-link" href="<?= e(url('actividades?vencidas=1&propietario_id=' . ($mio ? (int) current_user_id() : ''))) ?>">
             <span class="stat-label">Actividades vencidas</span>
             <span class="stat-value <?= $vencidas ? 'danger' : '' ?>"><?= number_format($vencidas, 0, ',', '.') ?></span>
             <span class="stat-foot"><?= $vencidas ? 'Hay tareas sin cerrar' : 'Nada vencido' ?></span>
@@ -126,7 +127,7 @@ $pendientes = (int)($m['cont_pend'] ?? 0) + (int)($m['cta_pend'] ?? 0);
     <div class="card">
         <div class="card-head">
             <h2>Agenda de hoy</h2>
-            <a class="btn btn-ghost btn-sm" href="<?= e(url('actividades')) ?>">Ver todas</a>
+            <a class="btn btn-ghost btn-sm" href="<?= e(url('actividades?vista=hoy&propietario_id=' . ($mio ? (int) current_user_id() : ''))) ?>">Ver todas</a>
         </div>
         <?php if (!$hoy): ?>
             <p class="muted small">No tenés nada agendado para hoy.</p>
