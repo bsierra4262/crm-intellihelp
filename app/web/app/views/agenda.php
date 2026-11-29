@@ -52,6 +52,14 @@ $usuarioSlug = explode('@', (string)$u['email'])[0];
         crea el evento con su Google Meet.
     </div>
 <?php endif; ?>
+<?php if ($conectado && !meet_tiene_permiso((int) current_user_id())): ?>
+    <?php // Las cuentas conectadas antes del permiso de Meet lo tienen que dar una vez (meet.php). ?>
+    <div class="flash flash-info">
+        <strong>Falta un permiso para marcar solas las reuniones hechas.</strong>
+        Cuando termina una reunión, el CRM mira en Google Meet si entraste vos o alguien del equipo y la marca como hecha.
+        <a href="<?= e(url('google-login?conectar=1')) ?>">Dar el permiso de Google Meet</a>.
+    </div>
+<?php endif; ?>
 
 <div class="card table-card mb-4" data-vivo="tabla">
     <div class="table-scroll">

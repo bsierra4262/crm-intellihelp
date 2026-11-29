@@ -4,6 +4,19 @@ Todos los cambios notables de este proyecto se documentan acá.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/)
 y el versionado, [SemVer](https://semver.org/lang/es/).
 
+## 2026-11-28 · Reuniones hechas solas, Chat de reuniones y pantalla completa
+
+- **Reuniones hechas, solas** (`meet.php`): cuando termina una reunión de la agenda, el cron le
+  pregunta a Google Meet quién entró. Si entró el anfitrión o uno de los invitados fijos (los
+  usuarios del CRM de Ajustes → «Invitados fijos»), la actividad de la reunión se completa con
+  «Reunión hecha: entró … por Google Meet». Si no entró nadie del equipo queda vencida, para que
+  alguien la mire. Pide el permiso `meetings.space.readonly`: las cuentas ya conectadas lo dan una
+  vez desde la Agenda («Dar el permiso de Google Meet»). Migración **023** (`meet_revisado_en`).
+- **Avisos de reuniones en Google Chat** (webhook en Ajustes, cifrado), como el espacio de RRHH.
+- **Pantalla completa**: el contenido ya no topa en 1500px; la columna Acciones con botones de
+  texto no corta «Restaurar»; en el celular los botones no se parten letra por letra.
+- **Panel**: «Actividades vencidas» abre la lista con el mismo alcance que el número.
+
 ## 2026-11-25 · Ingreso con ITHub (sesión única)
 
 - **Login por ITHub** (OpenID Connect, código + PKCE): con la sección `ithub` en la

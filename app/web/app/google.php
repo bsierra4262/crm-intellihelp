@@ -37,6 +37,9 @@ const GOOGLE_SCOPES = [
     'profile',
     'https://www.googleapis.com/auth/calendar.events',
     'https://www.googleapis.com/auth/calendar.events.freebusy',
+    // Sólo lectura de las reuniones de Meet: quién entró, para marcar solas
+    // las reuniones hechas (meet.php). Si se destilda, la agenda anda igual.
+    'https://www.googleapis.com/auth/meetings.space.readonly',
 ];
 
 /**

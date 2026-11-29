@@ -677,6 +677,7 @@ CREATE TABLE IF NOT EXISTS `agenda_reservas` (
   `actividad_id`  BIGINT UNSIGNED DEFAULT NULL,
   `campana_id`    BIGINT UNSIGNED DEFAULT NULL,   -- de que campana vino
   `recordatorio_enviado_en` DATETIME DEFAULT NULL,
+  `meet_revisado_en` DATETIME     DEFAULT NULL,   -- ultima vez que el cron miro quien entro al Meet (023)
   `creado_en`     TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `actualizado_en` TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
