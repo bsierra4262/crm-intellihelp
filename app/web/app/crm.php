@@ -58,7 +58,9 @@ function provincias_ar(): array
 /** Canales de origen de un contacto o posible cliente (campo `fuente`). */
 function fuentes(): array
 {
-    return ['Campaña de correo', 'Sitio web', 'Referido de empleado', 'Referido externo',
+    // «Respuesta de campaña»: lo dejó alguien al contestar una campaña
+    // («ya no trabajo, escribile a…»; respuesta_contactos_aplicar).
+    return ['Campaña de correo', 'Respuesta de campaña', 'Sitio web', 'Referido de empleado', 'Referido externo',
             'Llamada en frío', 'Feria o evento', 'LinkedIn', 'Socio', 'Publicidad',
             'Base comprada', 'Otro'];
 }

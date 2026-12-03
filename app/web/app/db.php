@@ -88,9 +88,32 @@ function db_reanudar(): void
  */
 function q(string $sql, array $params = []): PDOStatement
 {
-    $st = db()->prepare($sql);
-    $st->execute($params);
-    return $st;
+    try {
+        $st = db()->prepare($sql);
+        $st->execute($params);
+        return $st;
+    } catch (PDOException $e) {
+        // «MySQL server has gone away» (2006): el servidor cerró la conexión
+        // por inactividad. En el hosting `wait_timeout` es de 20 segundos y la
+        // revisión de las casillas espera más que eso al servidor de correo.
+        // Con 2006 la consulta no llegó a ejecutarse, así que se puede abrir
+        // la conexión de nuevo y repetirla una vez. Dentro de una transacción
+        // no: lo hecho antes se perdió con la conexión y repetir sólo esta
+        // parte dejaría la mitad.
+        if (!db_se_cayo($e) || db()->inTransaction()) {
+            throw $e;
+        }
+        $st = db(true)->prepare($sql);
+        $st->execute($params);
+        return $st;
+    }
+}
+
+/** ¿El error es «MySQL server has gone away» (2006)? Pura. */
+function db_se_cayo(\Throwable $e): bool
+{
+    $info = $e instanceof PDOException ? ($e->errorInfo ?? null) : null;
+    return (is_array($info) && (int)($info[1] ?? 0) === 2006) || str_contains($e->getMessage(), 'server has gone away');
 }
 
 /** Primera fila de una consulta, o null. */

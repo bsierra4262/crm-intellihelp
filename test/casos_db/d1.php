@@ -80,7 +80,12 @@ no_contiene('el HTML no lleva la etiqueta del nombre', $msgD1['html'], '<img src
 no_contiene('ni el script de la empresa', $msgD1['html'], '<script>');
 contiene('el cargo sale de la ficha, escapado', $msgD1['html'], 'Gerente &lt;b&gt;IT&lt;/b&gt;');
 eq('el pie de baja no se duplica cuando la plantilla ya usó {{baja}}', substr_count($msgD1['html'], 'baja?t=' . str_repeat('e5', 16)), 1);
-eq('el asunto va sin escapar (es texto, no HTML)', $msgD1['asunto'], 'Hola <img');
+// El saludo ya llega limpio (campana_nombre_saludo saca todo lo que no es una
+// letra), así que lo que se comprueba es que el asunto no pase por el escape
+// de HTML: un apóstrofo tiene que salir como apóstrofo, no como &#039;.
+eq('del nombre con HTML, el saludo se queda sólo con las letras', $msgD1['asunto'], 'Hola Img');
+$msgD1b = campana_armar_mensaje($campD1, ['token' => str_repeat('b', 32), 'email' => 'o@x.d1', 'nombre' => "D'Alessandro Pérez", 'empresa' => '']);
+eq('el asunto va sin escapar (es texto, no HTML)', $msgD1b['asunto'], "Hola D'Alessandro");
 
 echo "== D1 · Lista blanca del modo prueba ==\n";
 q("INSERT INTO usuarios (nombre, email, activo) VALUES ('Vendedora', 'Vendedora@IntelliHelp.d1', 1)");

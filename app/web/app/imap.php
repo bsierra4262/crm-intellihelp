@@ -1109,6 +1109,14 @@ function imap_acciones_por_defecto(): array
             } catch (\Throwable $e) {
                 log_app('campana.respuesta_automatica_error', ['tipo' => 'error', 'detalle' => recortar($e->getMessage(), 200)]);
             }
+            // «Fuera de la oficina, escribir a…», «ya no trabajo, le dejo el
+            // contacto de…», «cambié mi dirección a…»: el contacto nuevo
+            // queda cargado en el CRM (respuesta_contactos_aplicar).
+            try {
+                respuesta_contactos_aplicar($d);
+            } catch (\Throwable $e) {
+                log_app('campana.respuesta_contactos_error', ['tipo' => 'error', 'detalle' => recortar($e->getMessage(), 200)]);
+            }
             return true;
         },
     ];
