@@ -1262,6 +1262,98 @@ function campana_enviados_hoy(int $campanaId): int
                     [$campanaId]);
 }
 
+/** Texto en minúsculas y sin tildes, para comparar nombres. Pura. */
+function nombre_clave(string $s): string
+{
+    $s = mb_strtolower($s);
+    return strtr($s, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n',
+                      'à' => 'a', 'è' => 'e', 'ì' => 'i', 'ò' => 'o', 'ù' => 'u']);
+}
+
+/**
+ * Los nombres de pila que hay en la base, para reconocer una dirección
+ * «nombre.apellido»: [clave sin tildes => el nombre bien escrito]. Sólo los
+ * que aparecen tres veces o más (así «vice» o «secretaria» no cuentan).
+ * Se calcula una vez por proceso.
+ */
+function nombres_de_pila_conocidos(): array
+{
+    static $cache = null;
+    if ($cache !== null) { return $cache; }
+    $cache = [];
+    try {
+        $filas = q("SELECT SUBSTRING_INDEX(TRIM(nombre), ' ', 1) AS n, COUNT(*) AS c FROM contactos
+                    WHERE nombre IS NOT NULL AND nombre <> '' GROUP BY n HAVING c >= 3 ORDER BY c DESC")->fetchAll();
+    } catch (\Throwable $e) {
+        return $cache;
+    }
+    foreach ($filas as $f) {
+        $n = trim((string) preg_replace('/[^\p{L}\'-]/u', '', (string)$f['n']));
+        if (mb_strlen($n) < 3) { continue; }
+        $bien = mb_convert_case(mb_strtolower($n), MB_CASE_TITLE);
+        $cache[nombre_clave($n)] ??= $bien;   // gana la forma más usada (con su tilde)
+    }
+    return $cache;
+}
+
+/**
+ * El nombre de pila con el que se saluda («¡Hola Juan!»). Pura si se le pasan
+ * los nombres conocidos.
+ *
+ * Los nombres vienen de importaciones (Zoho, Pulsemail) y salen como salen:
+ * con título («Cr. Rubén Giorgi»), en mayúsculas, en minúsculas, al revés
+ * («Vázquez, Joaquín») o con caracteres rotos («MartÃ­n»). Además, en algunos
+ * contactos la dirección es de otra persona: el nombre es el del directivo y
+ * el correo el de su asistente (victoria.mura@ cargada como «Pablo
+ * Dinitroff»). Ahí se saluda a quien va a leer el correo: si la dirección es
+ * «nombre.apellido», el nombre es de pila conocido y no coincide ni con el
+ * nombre ni con el apellido del contacto, se usa el de la dirección.
+ *
+ * Devuelve '' si no hay un nombre confiable: la plantilla saluda «¡Hola!».
+ *
+ * @param array|null $conocidos [clave sin tildes => nombre]; null = los de la base
+ */
+function campana_nombre_saludo(string $nombreCompleto, string $email, ?array $conocidos = null): string
+{
+    $conocidos ??= nombres_de_pila_conocidos();
+    $s = trim($nombreCompleto);
+    // Doble codificación de una importación vieja («MartÃ­n» → «Martín»).
+    if (preg_match('/Ã|Â/u', $s)) {
+        $arreglado = mb_convert_encoding($s, 'ISO-8859-1', 'UTF-8');
+        if (mb_check_encoding($arreglado, 'UTF-8')) { $s = $arreglado; }
+    }
+    // «Apellido, Nombre»
+    if (str_contains($s, ',')) {
+        [$antes, $despues] = array_map('trim', explode(',', $s, 2));
+        $s = $despues !== '' ? $despues : $antes;
+    }
+    // Títulos adelante, también pegados al nombre («Ing.santiago»).
+    $s = (string) preg_replace('/^((cr|cra|cdor|cdora|ctdor|ing|lic|lcda|lcdo|dr|dra|arq|sr|sra|srta|prof|esc|mg|mag|abog|tec)\.?\s*)+/iu', '', $s);
+    $tokens = [];
+    foreach (preg_split('/\s+/u', $s, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $t) {
+        $t = (string) preg_replace('/[^\p{L}\'-]/u', '', $t);
+        if (mb_strlen($t) >= 2) { $tokens[] = $t; }
+    }
+    $nombre = $tokens[0] ?? '';
+    if ($nombre !== '' && ($nombre === mb_strtoupper($nombre) || $nombre === mb_strtolower($nombre))) {
+        $nombre = mb_convert_case(mb_strtolower($nombre), MB_CASE_TITLE);
+    }
+
+    // ¿La dirección es de otra persona?
+    $local = nombre_clave((string) explode('@', $email)[0]);
+    if (preg_match('/^([a-z]{3,})[._-]([a-z]{2,})$/', $local, $m) && isset($conocidos[$m[1]])) {
+        $claves = array_map('nombre_clave', $tokens);
+        $coincide = false;
+        foreach ([$m[1], $m[2]] as $parte) {
+            foreach ($claves as $c) {
+                if (mb_strlen($c) >= 3 && (str_starts_with($parte, $c) || str_starts_with($c, $parte))) { $coincide = true; }
+            }
+        }
+        if (!$coincide) { return $conocidos[$m[1]]; }
+    }
+    return $nombre;
+}
+
 /**
  * Arma el mensaje concreto para un destinatario de la campaña.
  * Se separa del despacho para poder mostrar una vista previa real en pantalla.
@@ -1286,11 +1378,12 @@ function campana_armar_mensaje(array $c, array $envio, ?array $cuenta = null, bo
     // a esta campaña y se pueda medir cuántas reuniones trajo.
     $agenda = agenda_de_usuario((int)($c['propietario_id'] ?? 0), (int)$c['id']);
 
-    // La cola guarda el nombre completo en un solo campo: la primera palabra
-    // se toma como nombre de pila y el resto como apellido.
+    // La cola guarda el nombre completo en un solo campo. El nombre de pila del
+    // saludo lo arma campana_nombre_saludo() (sin títulos, bien escrito, y el
+    // de quien lee si la dirección es de otra persona); el resto, el apellido.
     $partes = preg_split('/\s+/', trim((string)$envio['nombre'])) ?: [];
     $datos = [
-        'nombre'            => $partes[0] ?? '',
+        'nombre'            => campana_nombre_saludo((string)$envio['nombre'], (string)$envio['email']),
         'apellido'          => count($partes) > 1 ? implode(' ', array_slice($partes, 1)) : '',
         'empresa'           => (string)($envio['empresa'] ?? ''),
         'cargo'             => campana_cargo_destinatario($envio),
@@ -2034,6 +2127,182 @@ function contactos_a_papelera_por_correo(string $email, string $motivo): int
 }
 
 /**
+ * Lo que escribió la persona, sin la cita de nuestro correo. Pura.
+ *
+ * mensaje_partir_cita() corta por líneas; acá además se corta donde empieza
+ * la cita aunque esté en la misma línea, en castellano, inglés, portugués o
+ * italiano («-----Messaggio originale-----» de la respuesta de Ferrero).
+ */
+function respuesta_sin_cita(string $texto): string
+{
+    return preg_split('/(?:^|\s)(?:El .{5,120}? escribi[oó]:|On .{5,120}? wrote:|-{3,} ?(?:Original|Messaggio|Mensaje|Mensagem|Forwarded)'
+        . '|De: .{3,120}? Enviado|Da: .{3,120}? Inviato)/iu', $texto)[0];
+}
+
+/**
+ * Los contactos nuevos que deja una respuesta. Pura, para poder probarla.
+ *
+ * Tres casos, todos vistos en las respuestas a la campaña de noviembre:
+ *   · 'reemplazo'  la misma persona cambió de dirección («modifique mi
+ *                  dirección a…», «esta casilla dejará de utilizarse, usar…»);
+ *   · 'derivacion' la persona ya no está (se fue, o está fuera de la oficina)
+ *                  y deja otra casilla («le dejo el contacto del Responsable
+ *                  de Compras: …», «cualquier urgencia escribir a …»).
+ * Sin una de esas frases no se toma ninguna dirección: una firma o una
+ * respuesta común con otro correo adentro no es un pedido.
+ *
+ * Nunca devuelve las direcciones de quien escribe, la nuestra (la del envío),
+ * las de nuestros dominios ni las de casillas automáticas (noreply, etc.).
+ *
+ * @param array $x de, destino (la dirección a la que escribimos) y propios
+ *                 (nuestros dominios)
+ * @return array{tipo:string, emails:string[], cargo:?string, frase:string}|null
+ */
+function respuesta_contactos_nuevos(string $asunto, string $texto, array $x): ?array
+{
+    $limpio = function_exists('mensaje_partir_cita') ? mensaje_partir_cita($texto)['limpio'] : $texto;
+    $limpio = respuesta_sin_cita($limpio);
+    $plano  = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $limpio)));
+    $todo   = mb_strtolower($asunto) . ' ' . $plano;
+
+    $fuera = [];
+    foreach (array_merge([(string)($x['de'] ?? ''), (string)($x['destino'] ?? '')]) as $e) {
+        if ($e !== '') { $fuera[] = mb_strtolower($e); }
+    }
+    $propios = array_map('mb_strtolower', (array)($x['propios'] ?? []));
+    preg_match_all('/[a-z0-9][a-z0-9._%+-]*@[a-z0-9.-]+\.[a-z]{2,}/i', $limpio, $m);
+    $emails = [];
+    foreach ($m[0] as $e) {
+        $e = rtrim(mb_strtolower($e), '.');
+        $dominio = substr((string) strrchr($e, '@'), 1);
+        if (in_array($e, $fuera, true) || in_array($dominio, $propios, true)
+            || preg_match('/^(no-?reply|noreply|mailer-daemon|postmaster|bounce)/', $e)
+            // Direcciones de ejemplo («nombre_apellido@carrefour.com» es el formato, no una persona).
+            || preg_match('/^(nombre[._]?apellido|apellido[._]?nombre|usuario|tu[._]?(?:correo|mail|email)|ejemplo|example|xxx+)@/', $e)
+            || respuesta_casilla_no_comercial($e)) {
+            continue;
+        }
+        $emails[$e] = true;
+    }
+    $emails = array_slice(array_keys($emails), 0, 3);
+    if (!$emails) { return null; }
+
+    $buscar = static function (array $patrones, string $txt): ?string {
+        foreach ($patrones as $re) {
+            if (preg_match('/' . $re . '/u', $txt, $mm)) { return $mm[0]; }
+        }
+        return null;
+    };
+    $cambio = ['(?:modifi|actualic|cambi|reemplac)\w* (?:mi|la|su|nuestra) (?:direcci[oó]n|casilla|cuenta|correo|mail|e-?mail)',
+               'nuev[oa] (?:direcci[oó]n|casilla|cuenta de correo|correo|mail|e-?mail)', 'mi nuevo (?:correo|mail|e-?mail)',
+               'dejar[aá] de (?:utilizarse|usarse|funcionar|estar activ)', 'ser[aá] (?:desactivad|dad[oa] de baja|dada de baja)',
+               '\b(?:new|changed) (?:e-?mail|address)\b', '\bmy new (?:e-?mail|address)\b'];
+    $ausente = ['fuera de (?:la )?oficina', '\bout of (?:the )?office\b', 'no me encuentro', 'me encuentro (?:de vacaciones|de licencia|ausente)',
+                'estar[eé] ausente', '\bausente\b', 'de vacaciones', 'de licencia', 'respuesta autom[aá]tica', 'generado autom[aá]ticamente',
+                '\bautomatic reply\b', '\bauto-?reply\b', '\bon (?:vacation|leave|holiday)\b'];
+    $derivar = ['(?:escrib|contact|comunic|dirig)\w* (?:a|con)\b', 'le dejo (?:el|los|su|sus) (?:contacto|correo|mail)',
+                'cualquier urgencia', 'en mi ausencia', '\bplease (?:contact|write to|email)\b', '\bfor (?:anything )?urgent\b'];
+    $yaNo = respuesta_clasificar($asunto, $texto);
+
+    $cargo = null;
+    if (preg_match('/(?:contacto|correo|mail) (?:del?|de la) ([\p{L} ]{3,40}?)\s*[:\-]/iu', $limpio, $mc)) {
+        $cargo = mb_convert_case(mb_strtolower(trim($mc[1])), MB_CASE_TITLE);
+        $cargo = (string) preg_replace_callback('/\b(De|Del|La|Las|Los|Y)\b/u', fn($w) => mb_strtolower($w[0]), $cargo);
+    }
+
+    // Con una sola dirección nueva es la misma casilla que se muda. Con varias
+    // («personal y flota a valeriac@, facturación a fanyf@…») son áreas
+    // distintas: se cargan todas como contactos nuevos.
+    if (count($emails) === 1 && ($f = $buscar($cambio, $todo))) {
+        return ['tipo' => 'reemplazo', 'emails' => [$emails[0]], 'cargo' => null, 'frase' => $f];
+    }
+    // Hace falta que se vaya (ya no trabaja, falleció), que esté ausente o que
+    // diga «escribile a…»: una firma de otra persona en una respuesta común
+    // no alcanza.
+    $seVa = in_array($yaNo['motivo'] ?? '', ['ya_no_trabaja', 'fallecido'], true);
+    $frase = $seVa ? (string)$yaNo['frase'] : ($buscar($ausente, $todo) ?? $buscar($derivar, $plano) ?? $buscar($cambio, $todo));
+    if ($frase !== null) {
+        return ['tipo' => 'derivacion', 'emails' => $emails, 'cargo' => $cargo, 'frase' => $frase];
+    }
+    return null;
+}
+
+/**
+ * ¿Es la casilla de un área a la que no se le vende? Pura.
+ *
+ * En los «fuera de la oficina» la gente deja de todo: recursos humanos, el
+ * departamento médico, reclamos, cobranzas, datos personales. Cargar eso en
+ * el CRM es ensuciarlo. Compras, ventas, comercial, info, soporte,
+ * proveedores o sistemas sí se cargan.
+ */
+function respuesta_casilla_no_comercial(string $email): bool
+{
+    $local = mb_strtolower((string) explode('@', $email)[0]);
+    // Las palabras largas y específicas, en cualquier parte («brasilfarmacovigilancia»).
+    if (preg_match('/(rrhh|recursoshumanos|recursos|humanos|farmacovigilancia|datospersonales|cumplimiento|compliance|cuentasapagar|'
+        . 'discapacidad|prestacion|siniestro|cobranza|facturaci|tesoreri|treasury|privacidad|privacy|seleccion|careers)/', $local)) {
+        return true;
+    }
+    // Las cortas, sólo al principio de una parte de la dirección: «pago» no
+    // tiene que descartar a un Pagotto ni «medic» a un Medici.
+    foreach (preg_split('/[._+\-0-9]+/', $local, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $t) {
+        if (preg_match('/^(hr|cv|personal|talent|empleo|jobs|medic(?:o|a|al|ina)?$|salud|turno|reclamo|pagos?$|legal|legales|prensa|press$|'
+            . 'academy|seguinfo|asistencia|fraude|denuncia)/', $t)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * El texto de un correo que vino sólo en HTML. Pura.
+ *
+ * Cada etiqueta se cambia por un espacio (o un salto si cierra un bloque):
+ * con strip_tags() solo, «...com.ar</a><br>Tel» quedaba «...com.arTel» y la
+ * dirección se leía mal («ggruchi@lasegunda.com.artel»).
+ */
+function respuesta_html_a_texto(string $html): string
+{
+    $t = (string) preg_replace('/<\s*(?:br|\/p|\/div|\/tr|\/li|\/h\d)\b[^>]*>/i', "\n", $html);
+    $t = (string) preg_replace('/<(?:style|script)\b.*?<\/(?:style|script)>/is', ' ', $t);
+    $t = (string) preg_replace('/<[^>]*>/', ' ', $t);
+    return html_entity_decode($t, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
+
+/**
+ * Nombre y apellido de un contacto nuevo a partir de su correo. Pura.
+ *
+ * «carolina.ciammella@» da «Carolina Ciammella» (con la tilde si el nombre es
+ * uno de los conocidos de la base). Una casilla genérica («pasajes@») o una
+ * inicial pegada al apellido («fpalacios@») no dicen quién es: el contacto se
+ * crea igual, pero queda para revisar.
+ *
+ * @return array{0:string,1:string,2:bool} [nombre, apellido, hay que revisarlo]
+ */
+function contacto_nombre_de_correo(string $email, ?array $conocidos = null): array
+{
+    $conocidos ??= nombres_de_pila_conocidos();
+    $local = nombre_clave((string) explode('@', $email)[0]);
+    if (preg_match('/^([a-z]{2,})[._-]([a-z]{2,})$/', $local, $m)) {
+        $nombre = $conocidos[$m[1]] ?? mb_convert_case($m[1], MB_CASE_TITLE);
+        return [$nombre, mb_convert_case($m[2], MB_CASE_TITLE), false];
+    }
+    $solo = (string) preg_replace('/[^a-z]/', '', $local);
+    // Nombre y apellido pegados («federicoarena@»): si empieza con un nombre
+    // de pila conocido de 4 letras o más y queda un apellido de 3 o más.
+    $mejor = '';
+    foreach ($conocidos as $clave => $bien) {
+        if (strlen($clave) >= 4 && strlen($clave) > strlen($mejor) && str_starts_with($solo, $clave)) { $mejor = $clave; }
+    }
+    if ($mejor !== '') {
+        $resto = substr($solo, strlen($mejor));
+        if ($resto === '') { return [$conocidos[$mejor], '', true]; }
+        if (strlen($resto) >= 3) { return [$conocidos[$mejor], mb_convert_case($resto, MB_CASE_TITLE), true]; }
+    }
+    return [mb_convert_case($solo !== '' ? $solo : $local, MB_CASE_TITLE), '', true];
+}
+
+/**
  * ¿La respuesta pide algo que el CRM resuelve solo? Pura, para poder probarla.
  *
  * Mira sólo lo que escribió la persona (no la cita de nuestro correo, que
@@ -2051,7 +2320,7 @@ function respuesta_clasificar(string $asunto, string $texto): ?array
 {
     $limpio = function_exists('mensaje_partir_cita') ? mensaje_partir_cita($texto)['limpio'] : $texto;
     // Cortes que mensaje_partir_cita puede no ver en una sola línea larga.
-    $limpio = preg_split('/(?:^|\s)(?:El .{5,120}? escribi[oó]:|On .{5,120}? wrote:|-{3,} ?Original|De: .{3,120}? Enviado)/u', $limpio)[0];
+    $limpio = respuesta_sin_cita($limpio);
     $plano  = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $limpio)));
     $asu    = mb_strtolower(trim($asunto));
     $buscar = static function (array $patrones, string $txt): ?string {
@@ -2076,6 +2345,9 @@ function respuesta_clasificar(string $asunto, string $texto): ?array
 
     $yaNo = ['ya no (?:trabaja|forma parte|pertenece|se encuentra (?:trabajando|en la (?:empresa|compa[nñ][ií]a)))',
              'no trabaja m[aá]s', 'dej[oó] de trabajar', '\bse desvincul[oó]\b', '\bse jubil[oó]\b', '\bse retir[oó] de la\b',
+             // En primera persona: «No trabajo más para Ferrero» (1/12/2026) no lo reconocía.
+             '(?:ya )?no trabajo m[aá]s', 'ya no trabajo (?:en|para)', 'dej[eé] de trabajar', '\bme desvincul[eé]\b',
+             '\bme jubil[eé]\b', '\bme retir[eé] de la\b', 'ya no (?:estoy|me encuentro) (?:en|trabajando en|con) la (?:empresa|compa[nñ][ií]a)',
              '(?:casilla|cuenta|direcci[oó]n)(?: de (?:correo|mail|e-?mail)(?: electr[oó]nico)?)? ya no (?:est[aá]|se encuentra|es) (?:activa|operativa|disponible|en uso|v[aá]lida)',
              '\bno longer (?:with|works|working|employed|part of|active|valid|available)\b', '\bhas left (?:the|our) (?:company|organi[sz]ation)\b',
              '\bis no longer (?:with|working|employed|part of)\b', '\bi am no longer\b', '\bleft the company\b'];
@@ -2101,7 +2373,7 @@ function respuesta_aplicar_automatica(array $d): ?string
 {
     $texto = (string)($d['texto'] ?? '');
     if (trim($texto) === '' && !empty($d['html'])) {
-        $texto = html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>', '</div>'], "\n", (string)$d['html'])), ENT_QUOTES, 'UTF-8');
+        $texto = respuesta_html_a_texto((string)$d['html']);
     }
     $clase = respuesta_clasificar((string)($d['asunto'] ?? ''), $texto);
     if ($clase === null) { return null; }
@@ -2133,7 +2405,8 @@ function respuesta_aplicar_automatica(array $d): ?string
     }
 
     $camp = $campanaId ? q1('SELECT nombre, propietario_id FROM campanas WHERE id = ?', [$campanaId]) : null;
-    notificar('respuesta', ['fallecido' => 'Falleció: ', 'baja' => 'Se dio de baja: ', 'ya_no_trabaja' => 'Ya no trabaja: '][$motivo] . $destino,
+    // 'avisar' => false: los repasos hacia atrás mandan un solo aviso al final.
+    if ($d['avisar'] ?? true) notificar('respuesta', ['fallecido' => 'Falleció: ', 'baja' => 'Se dio de baja: ', 'ya_no_trabaja' => 'Ya no trabaja: '][$motivo] . $destino,
         ['usuario_id' => $camp['propietario_id'] ?? null,
          'detalle'    => 'Lo resolvió el CRM solo: ' . implode(', ', $direcciones) . ' a la lista negra'
                        . ($archivados ? ' y ' . $archivados . ' ficha(s) a la papelera' : '') . '.',
@@ -2143,6 +2416,113 @@ function respuesta_aplicar_automatica(array $d): ?string
         'entidad' => $campanaId ? 'campana' : null, 'entidad_id' => $campanaId,
         'detalle' => $etiqueta . ' · ' . implode(', ', $direcciones) . ' · ' . $archivados . ' ficha(s) a la papelera']);
     return $motivo;
+}
+
+/**
+ * Carga en el CRM los contactos que deja una respuesta
+ * (respuesta_contactos_nuevos):
+ *
+ *   · 'reemplazo': la ficha de quien recibió el correo pasa a la dirección
+ *     nueva; la vieja queda como secundaria (así, si después pide la baja
+ *     desde la vieja, se encuentra la ficha) y las listas que la tenían pasan
+ *     a la nueva.
+ *   · 'derivacion': un contacto nuevo en la misma empresa, a nombre del
+ *     responsable de la campaña, con el cargo si lo dijeron. Queda «pendiente
+ *     de aprobar» para que alguien lo mire antes de escribirle.
+ *
+ * No hace nada si la respuesta pide la baja, ni con direcciones de la lista
+ * negra o que ya están en el CRM. Avisa al responsable de la campaña.
+ *
+ * @param array $d la respuesta en el formato de mensaje_entrante()
+ * @return array<int,string> lo que hizo, una línea por cosa
+ */
+function respuesta_contactos_aplicar(array $d): array
+{
+    $texto = (string)($d['texto'] ?? '');
+    if (trim($texto) === '' && !empty($d['html'])) {
+        $texto = respuesta_html_a_texto((string)$d['html']);
+    }
+    $asunto = (string)($d['asunto'] ?? '');
+    if ((respuesta_clasificar($asunto, $texto)['motivo'] ?? '') === 'baja') { return []; }
+
+    $de = normalizar_email((string)($d['de'] ?? ''));
+    $envio = !empty($d['envio_id']) ? q1('SELECT id, email, campana_id FROM envios WHERE id = ?', [(int)$d['envio_id']]) : null;
+    $destino = normalizar_email((string)($envio['email'] ?? '')) ?: $de;
+    $propios = array_values(array_unique(array_filter(array_map(
+        fn($e) => substr((string) strrchr((string)$e, '@'), 1),
+        q('SELECT email FROM usuarios UNION SELECT remitente FROM cuentas_correo')->fetchAll(PDO::FETCH_COLUMN)))));
+    $r = respuesta_contactos_nuevos($asunto, $texto, ['de' => $de, 'destino' => $destino, 'propios' => $propios]);
+    if ($r === null) { return []; }
+
+    $campanaId = (int)($envio['campana_id'] ?? ($d['campana_id'] ?? 0)) ?: null;
+    $camp = $campanaId ? q1('SELECT nombre, propietario_id FROM campanas WHERE id = ?', [$campanaId]) : null;
+    // La ficha de quien recibió el correo (aunque ya esté en la papelera: se
+    // fue de la empresa y el CRM la acaba de archivar).
+    $original = q1('SELECT * FROM contactos WHERE LOWER(email) = ? OR LOWER(email2) = ? OR LOWER(email3) = ?
+                    ORDER BY eliminado_en IS NULL DESC, id LIMIT 1', [$destino, $destino, $destino]);
+    $quien = $original ? trim((string)$original['nombre_completo']) . ' (' . $destino . ')' : $destino;
+    $cuando = date('d/m/Y');
+    $hecho = [];
+
+    foreach ($r['emails'] as $nuevo) {
+        if (qv('SELECT 1 FROM desuscripciones WHERE email = ?', [$nuevo])) { continue; }
+        $ya = q1('SELECT id, eliminado_en FROM contactos WHERE LOWER(email) = ? OR LOWER(email2) = ? OR LOWER(email3) = ? LIMIT 1',
+                 [$nuevo, $nuevo, $nuevo]);
+
+        // Un reemplazo es la misma persona. Si su ficha está en la papelera
+        // (por ejemplo, pidió la baja) o no está en el CRM, no se crea nada:
+        // con Segutek (1/12/2026) avisó la dirección nueva y a los cuatro
+        // minutos pidió la BAJA.
+        if ($r['tipo'] === 'reemplazo' && (!$original || !empty($original['eliminado_en']) || $ya)) { break; }
+        if ($r['tipo'] === 'reemplazo') {
+            // La vieja queda donde haya lugar; las listas pasan a la nueva.
+            $libre = empty($original['email2']) ? 'email2' : (empty($original['email3']) ? 'email3' : null);
+            q('UPDATE contactos SET email = ?' . ($libre ? ", $libre = ?" : '') . ' WHERE id = ?',
+              array_merge([$nuevo], $libre ? [$destino] : [], [(int)$original['id']]));
+            // De a una lista: si la nueva ya estaba en esa lista, la vieja se deja.
+            foreach (q('SELECT id, lista_id FROM lista_miembros WHERE contacto_id = ? AND LOWER(email) = ?',
+                       [(int)$original['id'], $destino])->fetchAll() as $lm) {
+                if (!qv('SELECT 1 FROM lista_miembros WHERE lista_id = ? AND email = ?', [(int)$lm['lista_id'], $nuevo])) {
+                    q('UPDATE lista_miembros SET email = ? WHERE id = ?', [$nuevo, (int)$lm['id']]);
+                }
+            }
+            log_app('contacto.cambio_correo', ['tipo' => 'sistema', 'actor' => $de, 'entidad' => 'contacto', 'entidad_id' => (int)$original['id'],
+                'detalle' => recortar('Cambió de dirección: ' . $destino . ' → ' . $nuevo . '. Lo avisó al responder una campaña el ' . $cuando
+                          . ': «' . $r['frase'] . '»', 500)]);
+            $hecho[] = 'Dirección nueva de ' . $quien . ': ' . $nuevo;
+            break;   // una sola dirección nueva por persona
+        }
+        if ($ya) { continue; }
+
+        [$nombre, $apellido, $revisar] = contacto_nombre_de_correo($nuevo);
+        $id = contacto_guardar([
+            'nombre'         => $nombre,
+            'apellido'       => $apellido,
+            'email'          => $nuevo,
+            'cargo'          => $r['cargo'] ?? null,
+            'cuenta_id'      => $original['cuenta_id'] ?? null,
+            'propietario_id' => (int)($camp['propietario_id'] ?? ($original['propietario_id'] ?? 0)) ?: null,
+            'fuente'         => 'Respuesta de campaña',
+            'descripcion'    => recortar('Lo pasó ' . $quien . ' el ' . $cuando . ' al responder '
+                              . ($camp ? 'la campaña «' . $camp['nombre'] . '»' : 'un correo') . ': «' . $r['frase'] . '».'
+                              . ($revisar ? ' Es una casilla general: completá el nombre de la persona.' : ''), 1000),
+        ]);
+        // Para que alguien lo mire antes de escribirle (el nombre sale del correo).
+        q('UPDATE contactos SET pendiente_norm = 1 WHERE id = ?', [$id]);
+        log_app('contacto.desde_respuesta', ['tipo' => 'sistema', 'actor' => $de, 'entidad' => 'contacto', 'entidad_id' => $id,
+            'detalle' => recortar('Contacto nuevo que dejó ' . $quien . ' al responder: «' . $r['frase'] . '»', 500)]);
+        $hecho[] = 'Contacto nuevo: ' . trim($nombre . ' ' . $apellido) . ' (' . $nuevo . ')' . ($r['cargo'] ? ', ' . $r['cargo'] : '');
+    }
+
+    if ($hecho && ($d['avisar'] ?? true)) {
+        notificar('respuesta', recortar(($r['tipo'] === 'reemplazo' ? 'Cambió de dirección: ' : 'Contacto nuevo por una respuesta: ') . $quien, 200),
+            ['usuario_id' => $camp['propietario_id'] ?? null,
+             'detalle'    => recortar('Lo cargó el CRM solo. ' . implode(' · ', $hecho) . '.'
+                              . ($r['tipo'] === 'reemplazo' ? '' : ' Quedó pendiente de aprobar para que lo revises.'), 500),
+             'entidad'    => $campanaId ? 'campana' : null, 'entidad_id' => $campanaId,
+             'url'        => 'contactos?pendiente=1']);
+    }
+    return $hecho;
 }
 
 /**
