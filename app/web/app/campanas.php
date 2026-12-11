@@ -825,8 +825,27 @@ function campana_preparar(int $campanaId): array
 
     // Una consulta a desuscripciones por miembro: con listas de miles son miles
     // de consultas, aceptable porque se prepara a mano y de vez en cuando.
+    // Una persona recibe la campaña una sola vez, aunque tenga varias
+    // direcciones. La cola toma la dirección PRINCIPAL de la ficha, y si la
+    // campaña ya le escribió a otra (la de la lista, o la anterior a un cambio
+    // de dirección), al volver a preparar la agregaba como si fuera otra
+    // persona: el 11/12/2026 eso sumó 42 duplicados a la campaña de Carlos.
+    // Cuentan los envíos que no quedaron omitidos.
+    $personas = [];
+    foreach (q("SELECT DISTINCT contacto_id, posible_cliente_id FROM envios
+                WHERE campana_id = ? AND estado <> 'omitido'", [$campanaId])->fetchAll() as $e) {
+        if (!empty($e['contacto_id']))        { $personas['c' . $e['contacto_id']] = true; }
+        if (!empty($e['posible_cliente_id'])) { $personas['p' . $e['posible_cliente_id']] = true; }
+    }
+
     foreach ($miembros as $m) {
         $email  = normalizar_email($m['email']);
+        $quien  = !empty($m['contacto_id']) ? 'c' . $m['contacto_id']
+                : (!empty($m['posible_cliente_id']) ? 'p' . $m['posible_cliente_id'] : null);
+        if ($quien !== null && isset($personas[$quien])
+            && !qv('SELECT 1 FROM envios WHERE campana_id = ? AND email = ?', [$campanaId, $email])) {
+            continue;   // ya se le escribió (o se le va a escribir) a otra dirección suya
+        }
         $baja   = email_valido($email) && (bool) qv('SELECT 1 FROM desuscripciones WHERE email = ?', [$email]);
         $motivo = campana_motivo_omision($email, $baja, $m);
 
@@ -844,6 +863,7 @@ function campana_preparar(int $campanaId): array
                 $res['motivos'][$motivo] = ($res['motivos'][$motivo] ?? 0) + 1;
             } else {
                 $res['agregados']++;
+                if ($quien !== null) { $personas[$quien] = true; }   // dos filas de la lista para la misma persona
             }
         }
     }
