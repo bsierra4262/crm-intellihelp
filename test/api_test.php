@@ -350,6 +350,32 @@ try {
     ok('la IP no se guarda: sólo su hash', preg_match('/^[0-9a-f]{64}$/', (string)($e['ip_hash'] ?? '')) === 1);
     $act = q1('SELECT * FROM actividades WHERE id = ?', [(int)($r['actividad_id'] ?? 0)]) ?? [];
     ok('la reunión está en Actividades con la empresa', ($act['tipo'] ?? '') === 'reunion' && !empty($act['cuenta_id']));
+
+    // El enlace {{diagnostico}} de las campañas lleva utm_campaign=crm-<id>: la
+    // reunión que entra por la web con esa marca se le suma a la campaña.
+    $campPrueba = (int) qv('SELECT id FROM campanas WHERE eliminado_en IS NULL ORDER BY id LIMIT 1');
+    if ($campPrueba && count($slots) >= 7) {
+        // Un horario del medio (el primero lo usa la reserva principal, el tercero
+        // la de concurrencia y el último libre la del tope) y una dirección
+        // inventada, que no cuenta para el tope de dos reuniones por persona.
+        // En pruebas todo correo se desvía al buzón del dueño.
+        $conMarca = cuerpo($slots[count($slots) - 3], ['email' => 'campana.' . bin2hex(random_bytes(4)) . '@example.com']);
+        $conMarca['origen'] = ['pagina' => '/diagnostico-sin-cargo/', 'canal' => 'Campaña de correo', 'utm_source' => 'crm',
+                               'utm_medium' => 'email', 'utm_campaign' => 'crm-' . $campPrueba] + $conMarca['origen'];
+        // Con un visitante propio: si no, le consume el cupo de reservas por visitante a la prueba de concurrencia.
+        [$c, $j3] = api('POST', 'reserva', $conMarca, ['ip' => bin2hex(random_bytes(32))]);
+        $resCamp = (int)($j3['reserva']['id'] ?? 0);
+        if ($resCamp) { $reservas[] = $resCamp; }
+        $rc = $resCamp ? (q1('SELECT * FROM agenda_reservas WHERE id = ?', [$resCamp]) ?? []) : [];
+        ok('con utm_campaign=crm-' . $campPrueba . ': la reunión queda en esa campaña', (int)($rc['campana_id'] ?? 0) === $campPrueba,
+           "código $c, campana_id " . ($rc['campana_id'] ?? 'null'));
+        ok('…y figura como «Email marketing»', $rc && (reserva_origen_de($rc)['clave'] ?? '') === 'email');
+        // Se cancela ya, para liberar el calendario y el evento de Google. La
+        // limpieza del final la borra igual (está en $reservas).
+        if (!empty($rc['token'])) { agenda_cancelar((string)$rc['token'], 'Limpieza del test de la API'); }
+    } else {
+        ok('reserva con la marca de una campaña (no hay campaña o faltan horarios libres: se saltea)', true);
+    }
     ok('y en su descripción la línea de origen (interna del CRM)', str_contains((string)($act['descripcion'] ?? ''), 'canal Google Ads'));
     $ct = q1('SELECT * FROM contactos WHERE id = ?', [(int)($r['contacto_id'] ?? 0)]) ?? [];
     // Si la reserva creó un contacto NUEVO se comprueba acá. El correo de
