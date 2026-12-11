@@ -28,3 +28,10 @@ eq('si coincide el apellido, su nombre', $lS('Rodolfo Daniel Sormani', 'r.sorman
 eq('una dirección de un cargo no cambia el nombre', $lS('Marcos Actis', 'vice.institucional@unlp.edu.ar'), 'Marcos');
 eq('sin nombre y con dirección de persona, el de la dirección', $lS('', 'trinidad.rivarola@mdlz.com'), 'Trinidad');
 eq('sin nombre y dirección genérica: vacío (sale «¡Hola!»)', $lS('', 'info@acme.com'), '');
+
+echo "== Campañas · Enlace a la página de diagnóstico ==\n";
+eq('el enlace lleva la campaña', campana_enlace_diagnostico(18),
+   'https://www.intellihelp.tech/diagnostico-sin-cargo/?utm_source=crm&utm_medium=email&utm_campaign=crm-18');
+eq('sin campaña, la página sola', campana_enlace_diagnostico(null), 'https://www.intellihelp.tech/diagnostico-sin-cargo/');
+contiene('{{diagnostico}} se reemplaza en la plantilla', render_plantilla('Elegí acá: {{diagnostico}}', ['diagnostico' => campana_enlace_diagnostico(18)]), 'utm_campaign=crm-18');
+eq('una marca que no es de una campaña del CRM no se atribuye', campana_de_utm(['utm_campaign' => 'black-friday']), null);

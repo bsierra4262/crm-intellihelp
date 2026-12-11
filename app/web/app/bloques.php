@@ -213,7 +213,7 @@ function _url($v): string
 
     // Las variables se resuelven después del render; se dejan pasar tal cual.
     if (preg_match('/^\{\{[a-z_]+\}\}$/i', $v)) {
-        return in_array(strtolower($v), ['{{agenda}}', '{{baja}}', '{{empresa_web}}'], true) ? $v : '';
+        return in_array(strtolower($v), ['{{agenda}}', '{{diagnostico}}', '{{baja}}', '{{empresa_web}}'], true) ? $v : '';
     }
 
     // Se mira el esquema sin espacios ni caracteres de control, que es como se

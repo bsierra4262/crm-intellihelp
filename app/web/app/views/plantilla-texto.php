@@ -54,7 +54,7 @@ $v = fn(string $k, $def = '') => e($p[$k] ?? $def);
                 <textarea name="cuerpo_texto" rows="16" required class="mono-texto"><?= $v('cuerpo_texto') ?></textarea>
                 <i class="hint">Escribilo con tu firma al final. Al pie se agrega solo un renglón para pedir la baja
                     respondiendo BAJA (el CRM la procesa sola). Variables:
-                    <?php foreach (['{{nombre}}', '{{apellido}}', '{{empresa}}', '{{cargo}}', '{{agenda}}'] as $var): ?>
+                    <?php foreach (['{{nombre}}', '{{apellido}}', '{{empresa}}', '{{cargo}}', '{{diagnostico}}', '{{agenda}}'] as $var): ?>
                         <code><?= e($var) ?></code>
                     <?php endforeach; ?>
                     — también sirve <code>@nombre</code>, como en Pulsemail. Sin nombre, «¡Hola {{nombre}}!» queda «¡Hola!».</i>

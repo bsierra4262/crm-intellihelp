@@ -91,6 +91,11 @@ try {
             'comentario' => $d['mensaje'],
         ], [
             'origen'                 => 'web',
+            // Llegó por el enlace de una campaña (utm_campaign=crm-<id>): la
+            // reunión se le suma a esa campaña y figura como «Email marketing».
+            // Si no trae la marca (la web conserva la primera visita), la campaña
+            // que recibió esa dirección en los últimos 45 días.
+            'campana_id'             => campana_de_utm((array)($d['origen'] ?? [])) ?? campana_por_destinatario((string)$d['email']),
             'validar_hueco'          => true,
             'consentimiento_en'      => $d['consentimiento_en'],
             'consentimiento_version' => $d['consentimiento_version'],
