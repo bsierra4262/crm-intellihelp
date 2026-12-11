@@ -272,6 +272,7 @@ function variables_plantilla(): array
         '{{remitente_empresa}}' => 'El nombre de nuestra empresa',
         '{{empresa_web}}'      => 'Nuestro sitio web',
         '{{agenda}}'           => 'Enlace a tu agenda para que reserve una reunión',
+        '{{diagnostico}}'      => 'Enlace a la página de diagnóstico de la web (la reunión queda atribuida a la campaña)',
         '{{baja}}'             => 'Enlace para darse de baja (obligatorio)',
     ];
 }
@@ -316,6 +317,7 @@ function render_plantilla(string $texto, array $datos, bool $html = false): stri
         '{{remitente_empresa}}' => (string)($datos['remitente_empresa'] ?? $ajuste('empresa_nombre', 'INTELLIHELP')),
         '{{empresa_web}}'       => (string)($datos['empresa_web'] ?? $ajuste('empresa_web', '')),
         '{{agenda}}'            => (string)($datos['agenda'] ?? ''),
+        '{{diagnostico}}'       => (string)($datos['diagnostico'] ?? $ajuste('web_diagnostico_url', CAMPANA_URL_DIAGNOSTICO)),
         '{{baja}}'              => (string)($datos['baja'] ?? ''),
     ];
     if ($nombre === '') {
@@ -1001,6 +1003,65 @@ function campana_aplicar_lista_blanca(int $campanaId, bool $testing): int
 }
 
 /**
+ * Enlace a la página de diagnóstico de la web institucional (`{{diagnostico}}`).
+ *
+ * Desde diciembre de 2026 las campañas mandan acá en vez de a la agenda del
+ * CRM: todo se agenda en un solo lugar. Lleva las marcas UTM de la campaña
+ * (utm_campaign=crm-<id>); la web se las pasa al CRM con la reunión y
+ * campana_de_utm() la atribuye a la campaña, así sigue figurando como
+ * «Email marketing». La dirección base sale del ajuste `web_diagnostico_url`.
+ */
+const CAMPANA_URL_DIAGNOSTICO = 'https://www.intellihelp.tech/diagnostico-sin-cargo/';
+
+function campana_enlace_diagnostico(?int $campanaId): string
+{
+    $base = trim((string) (function_exists('setting_get') ? setting_get('web_diagnostico_url', CAMPANA_URL_DIAGNOSTICO) : CAMPANA_URL_DIAGNOSTICO))
+         ?: CAMPANA_URL_DIAGNOSTICO;
+    if (!$campanaId) { return $base; }
+    return $base . (str_contains($base, '?') ? '&' : '?')
+         . http_build_query(['utm_source' => 'crm', 'utm_medium' => 'email', 'utm_campaign' => 'crm-' . $campanaId]);
+}
+
+/**
+ * La campaña de una visita que llegó con las marcas de campana_enlace_diagnostico()
+ * (utm_campaign=crm-<id>), o null. Sólo si la campaña existe.
+ *
+ * @param array $origen utm_source, utm_medium, utm_campaign (lo que manda la web)
+ */
+function campana_de_utm(array $origen): ?int
+{
+    if (!preg_match('/^crm-(\d{1,9})$/', trim((string)($origen['utm_campaign'] ?? '')), $m)) { return null; }
+    try {
+        return qv('SELECT id FROM campanas WHERE id = ? AND eliminado_en IS NULL', [(int)$m[1]]) ? (int)$m[1] : null;
+    } catch (\Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * La campaña que recibió esta dirección en los últimos días, o null.
+ *
+ * Respaldo de campana_de_utm(): la web conserva el origen de la PRIMERA
+ * visita, así que alguien que había llegado antes por un anuncio entra con esa
+ * marca y no con la del correo. Si su dirección recibió una campaña en los
+ * últimos $dias días, la reunión se le atribuye a la más reciente.
+ */
+function campana_por_destinatario(string $email, int $dias = 45): ?int
+{
+    $email = normalizar_email($email);
+    if ($email === '') { return null; }
+    try {
+        $id = qv("SELECT e.campana_id FROM envios e JOIN campanas c ON c.id = e.campana_id
+                  WHERE LOWER(e.email) = ? AND e.estado = 'enviado' AND c.eliminado_en IS NULL
+                    AND e.enviado_en >= NOW() - INTERVAL $dias DAY
+                  ORDER BY e.enviado_en DESC LIMIT 1", [$email]);
+        return $id ? (int)$id : null;
+    } catch (\Throwable $e) {
+        return null;
+    }
+}
+
+/**
  * Enlace de la agenda pública del responsable de una campaña.
  *
  * Es lo que reemplaza a `{{agenda}}`. Si el responsable todavía no publicó
@@ -1394,6 +1455,7 @@ function campana_armar_mensaje(array $c, array $envio, ?array $cuenta = null, bo
         'remitente_empresa' => (string) setting_get('empresa_nombre', 'INTELLIHELP'),
         'empresa_web'       => (string) setting_get('empresa_web', ''),
         'agenda'            => $agenda,
+        'diagnostico'       => campana_enlace_diagnostico(isset($c['id']) ? (int)$c['id'] : null),
         'baja'              => $baja,
     ];
 
