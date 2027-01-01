@@ -134,6 +134,7 @@ $rutas = [
     'api/v1/disponibilidad' => ['public' => true],
     'api/v1/reserva'  => ['public' => true],
     'api/v1/entrada'  => ['public' => true],
+    'api/v1/negocios-ganados' => ['public' => true],   // lo pide Facturación, con firma propia
     'entradas-web'    => ['public' => false],
     'api-log'         => ['public' => false],
     'api-sesion'      => ['public' => false],   // latido del cierre por inactividad

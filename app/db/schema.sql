@@ -132,7 +132,8 @@ CREATE TABLE IF NOT EXISTS `api_tokens` (
   -- Secreto para firmar los pedidos (claves de escritura), cifrado con el
   -- secreto de la app. La clave sola no alcanza para escribir: hace falta la firma.
   `secreto_cifrado` TEXT     DEFAULT NULL,
-  `scope`      ENUM('lectura','root','escritura') NOT NULL DEFAULT 'lectura',
+  -- 'facturacion' (migracion 024): sólo api/v1/negocios-ganados.
+  `scope`      ENUM('lectura','root','escritura','facturacion') NOT NULL DEFAULT 'lectura',
   `activo`     TINYINT(1)   NOT NULL DEFAULT 1,
   `usos`       INT UNSIGNED NOT NULL DEFAULT 0,
   `ultimo_uso` DATETIME     DEFAULT NULL,

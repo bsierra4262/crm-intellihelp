@@ -66,6 +66,7 @@
         dato('Horarios libres', 'GET ' . url_abs('api/v1/disponibilidad') . '?tipo=<slug>&vendedor=<usuario>&desde=AAAA-MM-DD&hasta=AAAA-MM-DD');
         dato('Reservar', 'POST ' . url_abs('api/v1/reserva'));
         dato('Consulta sin reunión', 'POST ' . url_abs('api/v1/entrada'));
+        dato('Negocios ganados (Facturación)', 'GET ' . url_abs('api/v1/negocios-ganados') . '?id=<negocio>');
         dato('Encabezados', 'X-ITH-Key · X-ITH-Timestamp · X-ITH-Signature · X-ITH-Idempotency (POST) · X-ITH-Client-IP-Hash (POST)');
         dato('Cuerpo', 'JSON (Content-Type: application/json), hasta 16 KB');
         ?>
@@ -100,6 +101,7 @@
                 <select name="scope">
                     <option value="lectura">Sólo lectura</option>
                     <option value="escritura" <?= $escrituraOk ? '' : 'disabled' ?>>Escritura (web)</option>
+                    <option value="facturacion" <?= $escrituraOk ? '' : 'disabled' ?>>Negocios ganados (Facturación)</option>
                 </select>
             </label>
         </div>
@@ -128,6 +130,7 @@
                 <?php [$permClase, $permTexto] = match ($t['scope']) {
                     'root'      => ['badge-rej',  'Acceso total'],
                     'escritura' => ['badge-warn', 'Escritura (web)'],
+                    'facturacion' => ['badge-warn', 'Negocios ganados (Facturación)'],
                     default     => ['badge-info', 'Sólo lectura'],
                 }; ?>
                 <tr>

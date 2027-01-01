@@ -94,7 +94,7 @@ function etapa_get(int $id): ?array
 function negocio_get(int $id): ?array
 {
     return q1('SELECT n.*, e.nombre AS etapa, e.tipo AS etapa_tipo, e.color AS etapa_color,
-                      em.nombre AS embudo, cu.nombre AS cuenta, c.nombre_completo AS contacto,
+                      em.nombre AS embudo, cu.nombre AS cuenta, cu.cuit AS cuenta_cuit, c.nombre_completo AS contacto,
                       u.nombre AS propietario, ca.nombre AS campana
                FROM negocios n
                JOIN etapas  e  ON e.id  = n.etapa_id
@@ -329,6 +329,110 @@ function negocio_validar_vinculos(array $d, ?array $antes = null): array
 }
 
 /**
+ * El CUIT con el que se puede dar por ganado un negocio.
+ *
+ * Un negocio ganado pasa a Facturación, que reconoce al cliente por el CUIT:
+ * sin empresa o sin CUIT válido no hay a quién facturarle. Si la empresa ya
+ * tiene uno válido se usa ése y lo que se haya escrito se ignora: corregirlo
+ * se hace en la ficha de la empresa, no de paso al mover un negocio.
+ *
+ * @param array|null $cuenta    la empresa viva del negocio (nombre, cuit) o null
+ * @param string     $ingresado CUIT escrito en la pantalla, con o sin guiones
+ * @return string 11 dígitos
+ * @throws RuntimeException con un mensaje pensado para mostrar
+ */
+function negocio_cuit_para_ganar(?array $cuenta, string $ingresado = ''): string
+{
+    if (!$cuenta) {
+        throw new RuntimeException('Para marcarlo como ganado, primero vinculá la empresa que compra.');
+    }
+    if (validar_cuit($cuenta['cuit'] ?? '')) {
+        return normalizar_cuit($cuenta['cuit']);
+    }
+    if (trim($ingresado) === '') {
+        throw new RuntimeException('Para marcarlo como ganado falta el CUIT de ' . $cuenta['nombre']
+            . ': Facturación lo necesita para reconocer al cliente.');
+    }
+    if (!validar_cuit($ingresado)) {
+        throw new RuntimeException('El CUIT no pasa la validación del dígito verificador.');
+    }
+    return normalizar_cuit($ingresado);
+}
+
+/** La empresa viva de un negocio, con lo que hace falta para darlo por ganado. */
+function negocio_cuenta_viva(?int $cuentaId): ?array
+{
+    return $cuentaId
+        ? q1('SELECT id, nombre, cuit FROM cuentas WHERE id = ? AND eliminado_en IS NULL', [$cuentaId])
+        : null;
+}
+
+/** Guarda en la empresa el CUIT que se cargó al ganar el negocio, si cambió. */
+function negocio_guardar_cuit(array $cuenta, string $cuit): void
+{
+    if ((string)($cuenta['cuit'] ?? '') === $cuit) { return; }
+    q('UPDATE cuentas SET cuit = ? WHERE id = ?', [$cuit, (int)$cuenta['id']]);
+    log_app('cuenta.cuit', ['entidad' => 'cuenta', 'entidad_id' => (int)$cuenta['id'],
+        'detalle' => $cuenta['nombre'] . ': CUIT ' . formatear_cuit($cuit) . ' cargado al ganar un negocio']);
+}
+
+/** Tope de negocios por respuesta de api/v1/negocios-ganados. */
+const NEGOCIOS_GANADOS_MAX = 500;
+
+/**
+ * Un negocio ganado tal como lo recibe Facturación (api/v1/negocios-ganados).
+ * El contrato está en md/INTEGRACION-FACTURACION.md: no cambiar un nombre de
+ * campo sin cambiar también CrmClient del otro lado.
+ *
+ * @param array $f una fila de negocios_ganados()
+ */
+function negocio_ganado_api(array $f): array
+{
+    $txt = static fn($v): ?string => trim((string)$v) !== '' ? trim((string)$v) : null;
+    return [
+        'id'          => (int)$f['id'],
+        'nombre'      => (string)$f['nombre'],
+        'descripcion' => $txt($f['descripcion'] ?? ''),
+        'importe'     => number_format((float)$f['importe'], 2, '.', ''),
+        'moneda'      => (string)$f['moneda'],
+        'ganado_en'   => $txt($f['cerrado_en'] ?? ''),
+        'propietario' => $txt($f['propietario'] ?? ''),
+        'empresa'     => empty($f['cuenta_id']) ? null : [
+            'id'        => (int)$f['cuenta_id'],
+            'nombre'    => (string)$f['cuenta'],
+            'cuit'      => validar_cuit($f['cuit'] ?? '') ? normalizar_cuit($f['cuit']) : null,
+            'direccion' => $txt(implode(', ', array_filter(array_map($txt,
+                [$f['calle'] ?? '', $f['localidad'] ?? '', $f['provincia'] ?? ''])))),
+        ],
+        'contacto'    => $txt($f['contacto'] ?? '') === null ? null : [
+            'nombre'   => $txt($f['contacto']),
+            'email'    => $txt($f['contacto_email'] ?? ''),
+            'telefono' => $txt($f['contacto_telefono'] ?? ''),
+        ],
+    ];
+}
+
+/**
+ * Los negocios ganados y vivos, del cierre más nuevo al más viejo.
+ *
+ * @param int|null $id sólo ése (lista vacía si no existe o no está ganado)
+ */
+function negocios_ganados(?int $id = null): array
+{
+    return q("SELECT n.id, n.nombre, n.descripcion, n.importe, n.moneda, n.cerrado_en, u.nombre AS propietario,
+                     cu.id AS cuenta_id, cu.nombre AS cuenta, cu.cuit, cu.calle, cu.localidad, cu.provincia,
+                     c.nombre_completo AS contacto, c.email AS contacto_email, c.telefono AS contacto_telefono
+              FROM negocios n
+              JOIN etapas e ON e.id = n.etapa_id AND e.tipo = 'ganada'
+              LEFT JOIN cuentas   cu ON cu.id = n.cuenta_id AND cu.eliminado_en IS NULL
+              LEFT JOIN contactos c  ON c.id  = n.contacto_id AND c.eliminado_en IS NULL
+              LEFT JOIN usuarios  u  ON u.id  = n.propietario_id
+              WHERE n.eliminado_en IS NULL" . ($id !== null ? ' AND n.id = ?' : '') . '
+              ORDER BY n.cerrado_en DESC, n.id DESC LIMIT ' . NEGOCIOS_GANADOS_MAX,
+             $id !== null ? [$id] : [])->fetchAll();
+}
+
+/**
  * La fecha de cierre que corresponde guardar.
  *
  * Abierta → null. Cerrada: se conserva la fecha que ya tenía si antes estaba
@@ -388,6 +492,16 @@ function negocio_guardar(array $d, ?int $id = null): int
         throw new RuntimeException('No hay etapas configuradas en el embudo.');
     }
 
+    // Pasa a ganado (o cambia de empresa estando ganado): hace falta el CUIT.
+    $cuentaId = ((int)($d['cuenta_id'] ?? 0)) ?: null;
+    $ganada   = null;
+    $cuit     = '';
+    if ($etapa['tipo'] === 'ganada'
+        && (!$antes || $antes['etapa_tipo'] !== 'ganada' || (int)$antes['cuenta_id'] !== (int)$cuentaId)) {
+        $ganada = negocio_cuenta_viva($cuentaId);
+        $cuit   = negocio_cuit_para_ganar($ganada, (string)($d['cuit'] ?? ''));
+    }
+
     $cambiaEtapa = $antes && (int)$antes['etapa_id'] !== (int)$etapa['id'];
     $probTxt = trim((string)($d['probabilidad'] ?? ''));
     if ($probTxt === '' || ($cambiaEtapa && (int)$probTxt === (int)$antes['probabilidad'])) {
@@ -418,7 +532,8 @@ function negocio_guardar(array $d, ?int $id = null): int
     ];
 
     if ($id) {
-        negocio_tx(function () use ($campos, $id, $cambiaEtapa, $etapa): void {
+        negocio_tx(function () use ($campos, $id, $cambiaEtapa, $etapa, $ganada, $cuit): void {
+            if ($ganada) { negocio_guardar_cuit($ganada, $cuit); }
             $sets = implode(', ', array_map(fn($k) => "$k = ?", array_keys($campos)));
             q("UPDATE negocios SET $sets WHERE id = ?", [...array_values($campos), $id]);
             if ($cambiaEtapa) {
@@ -431,7 +546,8 @@ function negocio_guardar(array $d, ?int $id = null): int
 
     // Alta: se abre el primer tramo del historial en la etapa inicial.
     $campos['creado_por'] = current_user_id();
-    $nuevo = negocio_tx(function () use ($campos, $etapa): int {
+    $nuevo = negocio_tx(function () use ($campos, $etapa, $ganada, $cuit): int {
+        if ($ganada) { negocio_guardar_cuit($ganada, $cuit); }
         $cols = implode(', ', array_keys($campos));
         $ph   = implode(', ', array_fill(0, count($campos), '?'));
         q("INSERT INTO negocios ($cols) VALUES ($ph)", array_values($campos));
@@ -479,7 +595,7 @@ function registrar_cambio_etapa(int $negocioId, int $etapaId): void
  * @throws RuntimeException con un mensaje para mostrar si el negocio o la
  *         etapa no sirven
  */
-function negocio_mover(int $id, int $etapaId, ?string $motivoPerdida = null): bool
+function negocio_mover(int $id, int $etapaId, ?string $motivoPerdida = null, string $cuit = ''): bool
 {
     $n  = negocio_get($id);
     $et = etapa_get($etapaId);
@@ -495,10 +611,17 @@ function negocio_mover(int $id, int $etapaId, ?string $motivoPerdida = null): bo
     if (!(int)$et['activo']) {
         throw new RuntimeException('Esa etapa está desactivada: elegí otra.');
     }
+    // Ganado pasa a Facturación: sin el CUIT de la empresa no se puede.
+    $ganada = null;
+    if ($et['tipo'] === 'ganada' && $n['etapa_tipo'] !== 'ganada') {
+        $ganada = negocio_cuenta_viva((int)$n['cuenta_id'] ?: null);
+        $cuit   = negocio_cuit_para_ganar($ganada, $cuit);
+    }
     $motivo = $et['tipo'] === 'perdida'
         ? (mb_substr(trim((string)$motivoPerdida), 0, 200) ?: $n['motivo_perdida'])
         : null;
-    negocio_tx(function () use ($id, $etapaId, $et, $n, $motivo): void {
+    negocio_tx(function () use ($id, $etapaId, $et, $n, $motivo, $ganada, $cuit): void {
+        if ($ganada) { negocio_guardar_cuit($ganada, $cuit); }
         q('UPDATE negocios SET etapa_id = ?, embudo_id = ?, probabilidad = ?, cerrado_en = ?, motivo_perdida = ?
            WHERE id = ?',
           [$etapaId, (int)$et['embudo_id'], (int)$et['probabilidad'],
