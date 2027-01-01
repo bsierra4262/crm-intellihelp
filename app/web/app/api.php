@@ -395,8 +395,11 @@ function api_cuerpo_crudo(int $max = API_MAX_CUERPO): string
  * y en todos los casos suma un uso a la clave. Responde 401/403/503 y termina
  * si algo no cierra.
  *
- * @param string $alcance 'escritura' exige scope escritura con secreto; hoy
- *                        los tres controladores piden 'escritura'
+ * @param string $alcance 'escritura' (la web: disponibilidad, reserva, entrada)
+ *                        o 'facturacion' (negocios-ganados). Cada clave sirve
+ *                        sólo para el suyo: la de la web, que vive en un sitio
+ *                        público, no puede leer los negocios, y la de
+ *                        Facturación no puede escribir nada.
  */
 function api_autenticar(string $alcance = 'escritura'): array
 {
@@ -423,8 +426,10 @@ function api_autenticar(string $alcance = 'escritura'): array
     }
     api_contexto(['actor' => (string)$token['nombre']]);
 
-    if ($alcance === 'escritura' && ($token['scope'] !== 'escritura' || empty($token['secreto_cifrado']))) {
-        api_error(403, 'sin_permiso', 'Esta clave no tiene permiso para escribir en el CRM.');
+    if ($token['scope'] !== $alcance || empty($token['secreto_cifrado'])) {
+        api_error(403, 'sin_permiso', $alcance === 'escritura'
+            ? 'Esta clave no tiene permiso para escribir en el CRM.'
+            : 'Esta clave no tiene permiso para esta consulta.');
     }
 
     $secreto = descifrar((string)$token['secreto_cifrado']);

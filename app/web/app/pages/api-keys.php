@@ -32,18 +32,20 @@ if (is_post()) {
 
     if ($accion === 'crear') {
         $nombre = trim((string)($_POST['nombre'] ?? '')) ?: 'Token sin nombre';
-        $scope  = ($_POST['scope'] ?? 'lectura') === 'escritura' ? 'escritura' : 'lectura';
+        // 'facturacion' lee los negocios ganados: sólo para la API de Facturación.
+        $scope  = in_array($_POST['scope'] ?? '', ['escritura', 'facturacion'], true) ? $_POST['scope'] : 'lectura';
+        $firma  = $scope !== 'lectura';   // estas dos firman cada pedido con un secreto
 
         // Una clave de escritura necesita su secreto, y el secreto se guarda
         // cifrado con el de la instalación. Si ése es corto (o no está y se usa
         // el respaldo derivado de la base), cifrar ahí no protege nada: mejor
         // no generar la clave que generarla y que la API la rechace después.
-        if ($scope === 'escritura' && !api_secreto_app_ok()) {
-            flash('Para generar una clave de escritura, la instalación necesita un secreto propio de al '
+        if ($firma && !api_secreto_app_ok()) {
+            flash('Para generar una clave con firma, la instalación necesita un secreto propio de al '
                 . 'menos 32 caracteres (app.secret en la configuración del servidor).', 'error');
             redirect('api-keys');
         }
-        if ($scope === 'escritura' && !api_migracion_lista()) {
+        if ($firma && !api_migracion_lista()) {
             flash('Falta aplicar la actualización de la base (migración 008) para usar claves de escritura.', 'error');
             redirect('api-keys');
         }
@@ -56,7 +58,7 @@ if (is_post()) {
         $prefijo = substr($clave, 0, 12);
         // El secreto, en cambio, hay que poder leerlo para verificar cada firma:
         // se guarda cifrado y tampoco se vuelve a mostrar.
-        $secreto = $scope === 'escritura' ? bin2hex(random_bytes(32)) : null;
+        $secreto = $firma ? bin2hex(random_bytes(32)) : null;
 
         if ($secreto !== null) {
             q('INSERT INTO api_tokens (nombre, prefijo, token_hash, secreto_cifrado, scope, creado_por)

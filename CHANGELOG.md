@@ -4,6 +4,14 @@ Todos los cambios notables de este proyecto se documentan acá.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/)
 y el versionado, [SemVer](https://semver.org/lang/es/).
 
+## 2026-12-31 · Los negocios ganados pasan a Facturación
+
+- **CUIT obligatorio al ganar**: para pasar un negocio a una etapa ganada hace falta la empresa con
+  su CUIT. Si no lo tiene se pide ahí mismo y queda guardado en la empresa.
+- **`api/v1/negocios-ganados`**: Facturación consulta los negocios ganados y muestra los que faltan
+  cargar. Usa una clave con permiso propio (migración **024**): la de la web pública no puede leer
+  negocios, y ésta no puede escribir. Contrato en `md/INTEGRACION-FACTURACION.md`.
+
 ## 2026-11-28 · Reuniones hechas solas, Chat de reuniones y pantalla completa
 
 - **Reuniones hechas, solas** (`meet.php`): cuando termina una reunión de la agenda, el cron le

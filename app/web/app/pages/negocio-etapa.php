@@ -4,7 +4,8 @@ declare(strict_types=1);
 //  Ruta `negocio-etapa` (sólo POST): mueve un negocio a otra etapa.
 //
 //  La llama el formulario «Mover de etapa» de la ficha del negocio
-//  (views/negocio-ver.php) con id, etapa_id y, opcionalmente, motivo_perdida.
+//  (views/negocio-ver.php) con id, etapa_id y, opcionalmente, motivo_perdida
+//  y cuit (el de la empresa: obligatorio para ganar si no lo tiene cargado).
 //  Usa negocio_mover(), que verifica que la etapa sea del mismo embudo y esté
 //  activa, toma la probabilidad de la etapa nueva, abre un tramo en
 //  negocio_etapas y deja constancia en el log, todo en una transacción.
@@ -23,7 +24,7 @@ $etapaId = (int)($_POST['etapa_id'] ?? 0);
 $motivo  = trim((string)($_POST['motivo_perdida'] ?? '')) ?: null;
 
 try {
-    flash(negocio_mover($id, $etapaId, $motivo) ? 'Negocio movido de etapa.' : 'El negocio ya estaba en esa etapa.',
+    flash(negocio_mover($id, $etapaId, $motivo, (string)($_POST['cuit'] ?? '')) ? 'Negocio movido de etapa.' : 'El negocio ya estaba en esa etapa.',
           'success');
 } catch (\RuntimeException $e) {
     // Las de negocio_mover() traen un mensaje pensado para mostrar.

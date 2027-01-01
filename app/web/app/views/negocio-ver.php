@@ -71,8 +71,16 @@
         </select>
         <?php // El motivo se guarda sólo al mover a una etapa perdida (vacío, se conserva el que había); a cualquier otra etapa se borra. ?>
         <input name="motivo_perdida" placeholder="Motivo (si se pierde)" maxlength="200" class="w-lg">
+        <?php // Ganado pasa a Facturación, que reconoce al cliente por el CUIT. Si la empresa ya lo tiene no se pide. ?>
+        <?php if ($n['cuenta_id'] && !validar_cuit($n['cuenta_cuit'])): ?>
+            <input name="cuit" placeholder="CUIT de la empresa (si se gana)" maxlength="13" inputmode="numeric" class="w-lg"
+                   aria-label="CUIT de la empresa, obligatorio para marcarlo como ganado">
+        <?php endif; ?>
         <button class="btn btn-primary btn-sm"><?= icon('convertir', 15) ?>Mover</button>
     </form>
+    <p class="muted small mt-3"><?= $n['etapa_tipo'] === 'ganada'
+        ? 'Está ganado: aparece en Facturación, en Negocio, para cargarle las cuotas.'
+        : 'Al ganarlo pasa a Facturación. Hace falta la empresa con su CUIT.' ?></p>
 </div>
 
 <div class="detail">
@@ -81,6 +89,7 @@
             <div class="card-head"><h2>Detalle</h2></div>
             <div class="kv">
                 <div><div class="k">Propietario</div><div class="v"><?= e($n['propietario'] ?: '—') ?></div></div>
+                <div><div class="k">CUIT de la empresa</div><div class="v"><?= $n['cuenta_cuit'] ? e(formatear_cuit($n['cuenta_cuit'])) : '—' ?></div></div>
                 <div><div class="k">Tipo</div><div class="v"><?= e($n['tipo'] ?: '—') ?></div></div>
                 <div><div class="k">Fuente</div><div class="v"><?= e($n['fuente'] ?: '—') ?></div></div>
                 <div><div class="k">Campaña de origen</div><div class="v">

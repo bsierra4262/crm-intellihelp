@@ -77,6 +77,9 @@ try {
         (5, 2, 'Pliego', 20, 'abierta', 1, 1), (6, 2, 'Adjudicado', 100, 'ganada', 2, 1),
         (7, 2, 'Vieja', 30, 'abierta', 3, 0)");
 
+    // Empresa con CUIT: sin ella ningún negocio se puede ganar.
+    q("INSERT INTO cuentas (id, nombre, cuit) VALUES (960, 'Ganadora SA', '20170310897')");
+
     echo "-- Negocio de otro embudo --\n";
     $nid = negocio_guardar(['nombre' => 'Licitación hospital', 'etapa_id' => 5, 'importe' => '1000', 'moneda' => 'USD']);
     $n = negocio_get($nid);
@@ -91,7 +94,7 @@ try {
     eq('ni abre un tramo nuevo', (int) qv('SELECT COUNT(*) FROM negocio_etapas WHERE negocio_id = ?', [$nid]), 1);
 
     echo "-- Probabilidad que sigue a la etapa --\n";
-    negocio_guardar(['nombre' => 'Licitación hospital', 'etapa_id' => 6, 'probabilidad' => '20', 'importe' => '1000',
+    negocio_guardar(['nombre' => 'Licitación hospital', 'cuenta_id' => 960, 'etapa_id' => 6, 'probabilidad' => '20', 'importe' => '1000',
                      'moneda' => 'USD'], $nid);
     eq('cambia la etapa y nadie tocó la probabilidad: toma la nueva', (int) negocio_get($nid)['probabilidad'], 100);
     negocio_guardar(['nombre' => 'Licitación hospital', 'etapa_id' => 5, 'probabilidad' => '35', 'importe' => '1000',
@@ -99,9 +102,9 @@ try {
     eq('si la cambian a mano, queda la de mano', (int) negocio_get($nid)['probabilidad'], 35);
 
     echo "-- Fecha de cierre --\n";
-    $g = negocio_guardar(['nombre' => 'Ganado en marzo', 'etapa_id' => 3, 'importe' => '500']);
+    $g = negocio_guardar(['nombre' => 'Ganado en marzo', 'cuenta_id' => 960, 'etapa_id' => 3, 'importe' => '500']);
     q("UPDATE negocios SET cerrado_en = '2026-03-10 11:00:00' WHERE id = ?", [$g]);
-    negocio_guardar(['nombre' => 'Ganado en marzo', 'etapa_id' => 3, 'probabilidad' => '100', 'importe' => '500',
+    negocio_guardar(['nombre' => 'Ganado en marzo', 'cuenta_id' => 960, 'etapa_id' => 3, 'probabilidad' => '100', 'importe' => '500',
                      'descripcion' => 'Corrijo la descripción'], $g);
     eq('corregir un negocio ganado no cambia su fecha de cierre', negocio_get($g)['cerrado_en'], '2026-03-10 11:00:00');
     negocio_guardar(['nombre' => 'Ganado en marzo', 'etapa_id' => 1, 'probabilidad' => '100', 'importe' => '500'], $g);
@@ -143,6 +146,25 @@ try {
     eq('reabierto: se borra el motivo de pérdida y la fecha de cierre', [$n['motivo_perdida'], $n['cerrado_en']], [null, null]);
     eq('cada movimiento real abre un tramo', $tramos(), 3);
     eq('y deja un solo tramo abierto', (int) qv('SELECT COUNT(*) FROM negocio_etapas WHERE negocio_id = ? AND hasta IS NULL', [$m]), 1);
+
+    echo "-- Ganar pide el CUIT y pasa a Facturación --\n";
+    q("INSERT INTO cuentas (id, nombre) VALUES (961, 'Sin CUIT SA')");
+    $w = negocio_guardar(['nombre' => 'A ganar', 'etapa_id' => 1, 'importe' => '100', 'cuenta_id' => 961]);
+    $falla = static function (callable $f): string {
+        try { $f(); return ''; } catch (\RuntimeException $e) { return $e->getMessage(); }
+    };
+    contiene('sin CUIT no se gana', $falla(fn() => negocio_mover($w, 3)), 'falta el CUIT');
+    eq('y el negocio queda donde estaba', (int) negocio_get($w)['etapa_id'], 1);
+    contiene('tampoco desde el formulario', $falla(fn() => negocio_guardar(
+        ['nombre' => 'A ganar', 'etapa_id' => 3, 'importe' => '100', 'cuenta_id' => 961], $w)), 'falta el CUIT');
+    eq('todavía no aparece para Facturación', negocios_ganados($w), []);
+    negocio_mover($w, 3, null, '20-37932085-7');
+    eq('con el CUIT se gana', (int) negocio_get($w)['etapa_id'], 3);
+    eq('y queda guardado en la empresa', (string) qv('SELECT cuit FROM cuentas WHERE id = 961'), '20379320857');
+    $api = array_map('negocio_ganado_api', negocios_ganados($w));
+    eq('Facturación lo recibe con su empresa', [$api[0]['nombre'], $api[0]['empresa']['cuit']], ['A ganar', '20379320857']);
+    q("UPDATE negocios SET eliminado_en = '2026-01-01' WHERE id = ?", [$w]);
+    eq('en la papelera deja de aparecer', negocios_ganados($w), []);
 
     echo "-- Totales por moneda --\n";
     $l = negocios_listar(['estado' => 'todos']);

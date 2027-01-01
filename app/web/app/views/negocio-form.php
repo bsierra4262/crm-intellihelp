@@ -103,6 +103,10 @@ $v = fn(string $k, $def = '') => e($n[$k] ?? $def);
                 </select>
                 <i class="hint">La empresa que compra. Escribí parte del nombre y elegila de la lista.</i>
             </label>
+            <label class="fld"><span>CUIT de la empresa</span>
+                <input name="cuit" value="<?= $v('cuit') ?>" maxlength="13" inputmode="numeric" placeholder="30-12345678-9">
+                <i class="hint">Sólo hace falta al pasarlo a ganado, y si la empresa todavía no lo tiene cargado: Facturación reconoce al cliente por el CUIT.</i>
+            </label>
             <?php // Igual que la empresa. El contacto no se filtra por la empresa elegida. ?>
             <label class="fld wide"><span>Contacto principal</span>
                 <select name="contacto_id" data-buscar="contacto" data-nativo="1" data-placeholder="Escribí el nombre o el correo…">
